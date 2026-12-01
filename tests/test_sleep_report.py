@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 MODULE = (
@@ -84,6 +86,58 @@ class SleepReportTests(unittest.TestCase):
             report.validate_device_id("../etc")
         with self.assertRaises(report.ReportValidationError):
             report.validate_device_id(True)
+
+    def test_exactly_41_unique_cloud_metrics_are_exposed(self):
+        """Prevent a missing or invented field in the report sensor mapping."""
+        sensor_source = (
+            MODULE.parent / "sensor.py"
+        ).read_text(encoding="utf-8")
+        syntax_tree = ast.parse(sensor_source)
+        definitions = [
+            node for node in syntax_tree.body
+            if isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "_REPORT_METRICS"
+        ]
+        self.assertEqual(len(definitions), 1)
+        metrics = ast.literal_eval(definitions[0].value)
+        keys = [item[0] for item in metrics]
+        self.assertEqual(len(keys), 41)
+        self.assertEqual(len(set(keys)), 41)
+        self.assertEqual(set(keys), set(report._NUMERIC_FIELDS))
+        for key, name, icon, unit, divisor, decimals in metrics:
+            self.assertTrue(name and isinstance(name, str))
+            self.assertTrue(icon.startswith("mdi:"))
+            self.assertGreater(divisor, 0)
+            self.assertGreaterEqual(decimals, 0)
+            if key.endswith("_duration") and key != "sleep_onset_duration":
+                self.assertIn(divisor, (60, 3600))
+            if key.endswith("_percent") or key.startswith("sleep_score"):
+                self.assertEqual(divisor, 1)
+
+    def test_archives_are_integration_scoped_and_symlinks_blocked(self):
+        with tempfile.TemporaryDirectory() as root:
+            saved = report.write_report(root, sample_payload(), DEVICE, FETCHED_AT)
+            location = Path(saved["saved_file"])
+            self.assertEqual(
+                location.parent.parent, Path(root) / report.ARCHIVE_DIRECTORY
+            )
+            self.assertEqual(location.parent.stat().st_mode & 0o777, 0o700)
+
+        with tempfile.TemporaryDirectory() as root:
+            with tempfile.TemporaryDirectory() as outside:
+                (Path(root) / report.ARCHIVE_DIRECTORY).symlink_to(
+                    outside, target_is_directory=True
+                )
+                with self.assertRaises(report.ReportValidationError):
+                    report.write_report(root, sample_payload(), DEVICE, FETCHED_AT)
+
+    def test_reject_oversized_reports_before_writing(self):
+        with tempfile.TemporaryDirectory() as root:
+            with patch.object(report, "MAX_REPORT_BYTES", 100):
+                with self.assertRaises(report.ReportValidationError):
+                    report.write_report(root, sample_payload(), DEVICE, FETCHED_AT)
+            self.assertFalse((Path(root) / report.ARCHIVE_DIRECTORY).exists())
 
     def test_archive_is_private_immutable_and_deduplicated(self):
         p = sample_payload()

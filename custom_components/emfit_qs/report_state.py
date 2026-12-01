@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 from pathlib import Path
 import re
 import stat
@@ -18,18 +19,29 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
-from .sleep_report import ReportValidationError, prepare_report, validate_device_id
+from .sleep_report import (
+    ARCHIVE_DIRECTORY,
+    MAX_REPORT_BYTES,
+    ReportValidationError,
+    prepare_report,
+    validate_device_id,
+)
 
 _LOGGER = logging.getLogger(__name__)
 REPORTS_KEY = f"{DOMAIN}_sleep_report_snapshots"
 EVENT_REPORT_UPDATED = f"{DOMAIN}_sleep_report_updated"
 _REPORT_FILE = re.compile(r"report_([0-9a-f]{64})\.json\Z")
-_MAX_FILE_BYTES = 50 * 1024 * 1024
+
 
 
 def get_report(hass: HomeAssistant, entry_id: str) -> dict[str, Any] | None:
     """Return the last validated snapshot for a configured Emfit device."""
     return hass.data.get(REPORTS_KEY, {}).get(entry_id)
+
+
+def clear_report(hass: HomeAssistant, entry_id: str) -> None:
+    """Drop the cached report when an integration entry is unloaded."""
+    hass.data.get(REPORTS_KEY, {}).pop(entry_id, None)
 
 
 def publish_report(hass: HomeAssistant, entry_id: str, summary: dict[str, Any]) -> None:
@@ -53,7 +65,7 @@ def load_latest_report(config_dir: str, device_id: str) -> dict[str, Any] | None
     This runs in HA's executor, not on its event loop.
     """
     device = validate_device_id(device_id)
-    directory = Path(config_dir) / "terveys_arkisto" / "emfit_cloud" / device
+    directory = Path(config_dir) / ARCHIVE_DIRECTORY / device
     if not directory.exists():
         return None
     if directory.is_symlink() or not directory.is_dir():
@@ -68,7 +80,7 @@ def load_latest_report(config_dir: str, device_id: str) -> dict[str, Any] | None
             info = path.lstat()
         except OSError:
             continue
-        if stat.S_ISREG(info.st_mode) and info.st_size <= _MAX_FILE_BYTES:
+        if stat.S_ISREG(info.st_mode) and info.st_size <= MAX_REPORT_BYTES:
             candidates.append((info.st_mtime_ns, path))
 
     # A fresh report receives a fresh hash-named archive. Older reports never
@@ -76,7 +88,8 @@ def load_latest_report(config_dir: str, device_id: str) -> dict[str, Any] | None
     candidates.sort(key=lambda item: item[0], reverse=True)
     for _, path in candidates:
         try:
-            with path.open("r", encoding="utf-8") as handle:
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            with os.fdopen(fd, "r", encoding="utf-8") as handle:
                 envelope = json.load(handle)
             if not isinstance(envelope, dict) or envelope.get("schema_version") != 1:
                 continue

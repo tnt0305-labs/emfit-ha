@@ -21,7 +21,7 @@ from homeassistant.core import HomeAssistant
 from .const import DOMAIN
 from .sleep_report import (
     ARCHIVE_DIRECTORY,
-    MAX_REPORT_BYTES,
+    MAX_ARCHIVE_BYTES,
     ReportValidationError,
     prepare_report,
     validate_device_id,
@@ -85,7 +85,7 @@ def load_latest_report(config_dir: str, device_id: str) -> dict[str, Any] | None
             info = path.lstat()
         except OSError:
             continue
-        if stat.S_ISREG(info.st_mode) and info.st_size <= MAX_REPORT_BYTES:
+        if stat.S_ISREG(info.st_mode) and info.st_size <= MAX_ARCHIVE_BYTES:
             candidates.append((info.st_mtime_ns, path))
 
     # A fresh report receives a fresh hash-named archive. Older reports never

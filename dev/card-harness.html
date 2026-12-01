@@ -1,0 +1,176 @@
+<!--
+  Offline render harness for emfit-vitals-card.
+
+  Why it exists: the card needs a `hass` object and a websocket, so the only
+  other way to see a styling change is to deploy to a live HA and refresh. This stubs
+  both, plus the three HA frontend elements the card touches (ha-card, ha-icon,
+  ha-form), and renders every theme / value_size / width combination at once.
+
+  Run it:
+      python -m http.server 8899 --bind 127.0.0.1      (from the repo root)
+      http://127.0.0.1:8899/dev/card-harness.html
+
+  file:// will NOT work — Playwright and Chrome both block module/script loads
+  there, hence the local server.
+
+  Stub contract, kept in sync with the card by hand:
+    - history over `hass.connection.sendMessagePromise` (NOT callWS)
+    - points: [{t(ms), hr, rr, mv}]   hrv: [{t, rmssd, lfHf, hfPct}]
+    - presence: {isPresent, fromMs}   plus windowMs, entryId
+    - hass.themes.darkMode drives the emfit theme's light/dark choice
+
+  window.__ready   resolves once all cards are mounted, with any window errors
+  window.__editorTest()  exercises getConfigElement against the ha-form stub
+-->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>emfit-vitals-card harness</title>
+<style>
+  body { margin: 0; padding: 16px; background: #111418; font-family: system-ui, sans-serif; }
+  h2 { color: #888; font: 500 13px/1 system-ui; margin: 18px 0 8px; }
+  .row { display: grid; gap: 18px; }
+</style>
+</head>
+<body>
+<div class="row">
+  <div><h2>theme: ha · value_size: large</h2><div id="a"></div></div>
+  <div><h2>theme: emfit (dark) · value_size: large</h2><div id="b"></div></div>
+  <div><h2>theme: emfit (dark) · value_size: small</h2><div id="c"></div></div>
+  <div><h2>theme: emfit (light) · value_size: large</h2><div id="d"></div></div>
+  <div><h2>theme: emfit (dark) · hours: 0.33 — column width at low density</h2><div id="e"></div></div>
+  <div><h2>emfit · 1000px (column_span 2 on a 1080p dashboard)</h2><div id="w1000" style="width:1000px"></div></div>
+  <div><h2>emfit · 860px</h2><div id="w860" style="width:860px"></div></div>
+  <div><h2>emfit · 720px</h2><div id="w720" style="width:720px"></div></div>
+</div>
+
+<script src="../www/emfit-vitals-card.js"></script>
+<script>
+// ---- Minimal stand-ins for the two HA frontend elements the card uses ----
+const GLYPH = { 'mdi:heart': '♥', 'mdi:lungs': '◍', 'mdi:bed': '▤',
+                'mdi:heart-flash': '⚡', 'mdi:sine-wave': '∿', 'mdi:percent': '%' };
+customElements.define('ha-icon', class extends HTMLElement {
+  connectedCallback() {
+    this.style.display = 'inline-block';
+    this.style.fontSize = 'var(--mdc-icon-size, 24px)';
+    this.style.lineHeight = '1';
+    this.textContent = GLYPH[this.getAttribute('icon')] || '●';
+  }
+});
+customElements.define('ha-card', class extends HTMLElement {
+  connectedCallback() { if (!this.style.display) this.style.display = 'block'; }
+});
+// Stand-in for HA's schema-driven form: records what it was handed and can
+// simulate a user edit the way the real one emits it.
+customElements.define('ha-form', class extends HTMLElement {
+  set schema(v) { this._schema = v; } get schema() { return this._schema; }
+  set data(v) { this._data = v; }   get data() { return this._data; }
+  set hass(v) { this._hass = v; }   get hass() { return this._hass; }
+  emit(name, value) {
+    this.dispatchEvent(new CustomEvent('value-changed', {
+      detail: { value: Object.assign({}, this._data, { [name]: value }) },
+      bubbles: true, composed: true,
+    }));
+  }
+});
+
+window.__editorTest = () => {
+  const CardClass = customElements.get('emfit-vitals-card');
+  if (typeof CardClass.getConfigElement !== 'function') return { error: 'no getConfigElement' };
+  const ed = CardClass.getConfigElement();
+  document.body.appendChild(ed);
+  ed.hass = makeHass(true);
+  ed.setConfig({ type: 'custom:emfit-vitals-card', title: 'EMFIT — Bedroom', hours: 3,
+                 value_size: 'large', theme: 'emfit', grid_options: { columns: 'full' } });
+  const form = ed.querySelector('ha-form');
+  const r = {
+    tag: ed.tagName.toLowerCase(),
+    stubConfig: CardClass.getStubConfig(),
+    schemaNames: form.schema.map(s => s.name),
+    labels: form.schema.map(s => ed._form.computeLabel(s)),
+    seeded: form.data,
+    gotHass: !!form.hass,
+  };
+  let emitted = null;
+  ed.addEventListener('config-changed', e => { emitted = e.detail.config; });
+  form.emit('theme', 'ha');
+  r.afterThemeChange = emitted;
+  form.emit('title', '   ');
+  r.afterBlankTitle = emitted;
+  // A config the editor produced must be accepted by the card itself.
+  try {
+    const probe = document.createElement('emfit-vitals-card');
+    probe.setConfig(emitted);
+    r.cardAcceptsEditorOutput = probe._config;
+  } catch (e) { r.cardAcceptsEditorOutput = 'THREW: ' + e.message; }
+  ed.remove();
+  return r;
+};
+
+// ---- Synthetic history matching the emfit_qs/history contract ----
+// points: [{t(ms), hr, rr, mv}] · hrv: [{t, rmssd, lfHf, hfPct}]
+function makeHistory(nowMs, hours) {
+  const points = [], hrv = [];
+  const span = hours * 3600e3, step = 4000;          // 4 s cadence, like the cloud
+  for (let t = nowMs - span; t <= nowMs; t += step) {
+    const p = (t - (nowMs - span)) / span;
+    const hr = 68 + 12 * Math.sin(p * 22) + 4 * Math.sin(p * 130);
+    const rr = 14 + 3 * Math.sin(p * 9);
+    // Movement: mostly quiet with occasional bursts — the shape that makes
+    // Emfit's column series look the way it does.
+    const burst = (Math.sin(p * 47) > 0.93) ? 600 + 700 * Math.abs(Math.sin(p * 300)) : 0;
+    const mv = Math.max(0, 40 + 60 * Math.abs(Math.sin(p * 210)) + burst);
+    points.push({ t, hr: Math.round(hr), rr: Math.round(rr * 10) / 10, mv: Math.round(mv) });
+  }
+  for (let t = nowMs - span; t <= nowMs; t += 120000) {   // HRV every 2 min
+    const p = (t - (nowMs - span)) / span;
+    hrv.push({ t, rmssd: Math.round(70 + 25 * Math.sin(p * 6)),
+               lfHf: Math.round((0.8 + 0.5 * Math.sin(p * 5)) * 100) / 100,
+               hfPct: Math.round(55 + 15 * Math.sin(p * 7)) });
+  }
+  return { points, hrv, presence: { isPresent: true, fromMs: nowMs - span * 0.8 },
+           windowMs: span, entryId: 'harness' };
+}
+
+const NOW = Date.now();
+const HISTORY = makeHistory(NOW, 3);
+
+function makeHass(darkMode) {
+  return {
+    themes: { darkMode },
+    connection: {
+      subscribeEvents: async () => (() => {}),
+      sendMessagePromise: async () => HISTORY,
+    },
+    callWS: async () => HISTORY,
+  };
+}
+
+const errors = [];
+window.addEventListener('error', e => errors.push(String(e.message)));
+window.addEventListener('unhandledrejection', e => errors.push('rejection: ' + e.reason));
+
+function mount(hostId, config, darkMode) {
+  const el = document.createElement('emfit-vitals-card');
+  el.setConfig(config);
+  document.getElementById(hostId).appendChild(el);
+  el.hass = makeHass(darkMode);
+  return el;
+}
+
+window.__ready = (async () => {
+  mount('a', { hours: 3, title: 'EMFIT — Bedroom', value_size: 'large', theme: 'ha' }, true);
+  mount('b', { hours: 3, title: 'EMFIT — Bedroom', value_size: 'large', theme: 'emfit' }, true);
+  mount('c', { hours: 3, title: 'EMFIT — Bedroom', value_size: 'small', theme: 'emfit' }, true);
+  mount('d', { hours: 3, title: 'EMFIT — Bedroom', value_size: 'large', theme: 'emfit' }, false);
+  mount('e', { hours: 0.33, title: 'EMFIT — Bedroom', value_size: 'small', theme: 'emfit' }, true);
+  for (const id of ['w1000', 'w860', 'w720']) {
+    mount(id, { hours: 3, title: 'EMFIT — Bedroom', value_size: 'large', theme: 'emfit' }, true);
+  }
+  await new Promise(r => setTimeout(r, 1200));
+  return { errors, cards: document.querySelectorAll('emfit-vitals-card').length };
+})();
+</script>
+</body>
+</html>

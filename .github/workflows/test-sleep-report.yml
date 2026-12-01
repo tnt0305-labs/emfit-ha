@@ -3,12 +3,12 @@ on:
   push:
     paths:
       - "custom_components/emfit_qs/**"
-      - "tests/test_sleep_report.py"
+      - "tests/**"
       - ".github/workflows/test-sleep-report.yml"
   pull_request:
     paths:
       - "custom_components/emfit_qs/**"
-      - "tests/test_sleep_report.py"
+      - "tests/**"
       - ".github/workflows/test-sleep-report.yml"
   workflow_dispatch:
 permissions:
@@ -25,4 +25,4 @@ jobs:
       - name: Compile integration
         run: python -m compileall -q custom_components/emfit_qs
       - name: Test cloud report parsing and private archive
-        run: python -m unittest discover -s tests -p "test_sleep_report.py" -v
+        run: python -m unittest discover -s tests -p "test_*.py" -v

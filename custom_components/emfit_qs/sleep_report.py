@@ -21,6 +21,8 @@ from typing import Any
 
 ARCHIVE_DIRECTORY = "emfit_qs_reports"
 MAX_REPORT_BYTES = 50 * 1024 * 1024
+# Archive envelope adds a small amount of metadata to the raw payload.
+MAX_ARCHIVE_BYTES = MAX_REPORT_BYTES + 64 * 1024
 
 
 class ReportValidationError(ValueError):
@@ -260,7 +262,7 @@ def _verify_existing(path: Path, expected_hash: str) -> bool:
         return False
     if not stat.S_ISREG(info.st_mode):
         raise ReportValidationError("Archive report path is not a regular file")
-    if info.st_size > MAX_REPORT_BYTES:
+    if info.st_size > MAX_ARCHIVE_BYTES:
         raise ReportValidationError("Existing report archive exceeds the size limit")
     fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     try:

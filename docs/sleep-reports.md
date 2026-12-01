@@ -49,7 +49,7 @@ If a fetch fails, the previously captured report remains available.
 Complete response JSON (including time-series data) stays on the local
 Home Assistant filesystem under:
 
-`/config/terveys_arkisto/emfit_cloud/<cloud_device_id>/`
+`/config/emfit_qs_reports/<cloud_device_id>/`
 
 This folder is *not* published through `/local`. Report file and
 subdirectory permissions are restricted. Each distinct response is stored

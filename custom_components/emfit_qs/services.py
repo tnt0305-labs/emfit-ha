@@ -131,7 +131,7 @@ def async_register_sleep_report_service(hass: HomeAssistant) -> None:
             except OSError as err:
                 raise HomeAssistantError(
                     "The report was fetched but could not be saved to "
-                    "terveys_arkisto/emfit_cloud. Check free space and write permissions."
+                    "emfit_qs_reports. Check free space and write permissions."
                 ) from err
 
             # Only a successfully validated and archived report updates sensors.

@@ -3,10 +3,10 @@ minutes ago has no bearing on now."""
 
 from __future__ import annotations
 
-import logging
-
 from collections.abc import Callable
 from dataclasses import dataclass
+import logging
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorEntity,
@@ -21,7 +21,12 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from .const import DOMAIN
 from .coordinator import EmfitQsCoordinator
 from .entity import EmfitEntity
-from .report_state import EVENT_REPORT_UPDATED, get_report, load_latest_report, publish_report
+from .report_state import (
+    EVENT_REPORT_UPDATED,
+    get_report,
+    load_latest_report,
+    publish_report,
+)
 from .sleep_report import ReportValidationError
 
 _LOGGER = logging.getLogger(__name__)

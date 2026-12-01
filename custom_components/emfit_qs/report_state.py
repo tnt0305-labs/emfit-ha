@@ -2,7 +2,7 @@
 
 Report values are separate from the live coordinator's stale-data rules.
 Only validated, allowlisted scalar metadata is published as entity state.
-The full cloud response remains in the existing private health archive.
+The full cloud response remains in a private integration-specific archive.
 """
 
 from __future__ import annotations
@@ -31,7 +31,6 @@ _LOGGER = logging.getLogger(__name__)
 REPORTS_KEY = f"{DOMAIN}_sleep_report_snapshots"
 EVENT_REPORT_UPDATED = f"{DOMAIN}_sleep_report_updated"
 _REPORT_FILE = re.compile(r"report_([0-9a-f]{64})\.json\Z")
-
 
 
 def get_report(hass: HomeAssistant, entry_id: str) -> dict[str, Any] | None:
@@ -65,11 +64,17 @@ def load_latest_report(config_dir: str, device_id: str) -> dict[str, Any] | None
     This runs in HA's executor, not on its event loop.
     """
     device = validate_device_id(device_id)
-    directory = Path(config_dir) / ARCHIVE_DIRECTORY / device
+    archive_root = Path(config_dir) / ARCHIVE_DIRECTORY
+    if not archive_root.exists():
+        return None
+    if archive_root.is_symlink() or not archive_root.is_dir():
+        _LOGGER.warning("Emfit sleep archive root is not a regular directory")
+        return None
+    directory = archive_root / device
     if not directory.exists():
         return None
     if directory.is_symlink() or not directory.is_dir():
-        _LOGGER.warning("Emfit sleep archive path is not a regular directory")
+        _LOGGER.warning("Emfit sleep archive device folder is not a regular directory")
         return None
 
     candidates: list[tuple[int, Path]] = []

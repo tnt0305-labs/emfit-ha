@@ -24,6 +24,7 @@ from .const import (
 )
 from .coordinator import EmfitQsCoordinator
 from .local import EmfitLocalFeed
+from .services import async_register_sleep_report_service
 from .websocket import async_register_websocket
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
@@ -45,6 +46,8 @@ def has_local(entry: ConfigEntry) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     buffer_s = _opt(entry, CONF_BUFFER_HOURS, DEFAULT_BUFFER_HOURS) * 3600
+    if has_cloud(entry):
+        async_register_sleep_report_service(hass)
 
     client = None
     if has_cloud(entry):

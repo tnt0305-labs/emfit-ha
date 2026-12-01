@@ -131,16 +131,27 @@ build automations on these entities:
 - **The buffer is in memory.** A Home Assistant restart refetches the whole
   history window from the cloud (chunky at 24–48 h).
 
+
+## Optional cloud sleep reports
+
+Cloud-enabled entries can invoke `emfit_qs.fetch_sleep_report` to capture
+Emfit's latest sleep-period response. The action adds **41 nightly report
+sensors** (sleep scores/stages, HRV, overnight heart rate, respiration and
+recovery) alongside the existing live sensors, without changing local push
+or the Lovelace card. Home Assistant does **not** calculate new sleep
+stages or scores. The action is manual by default; no schedule is enabled.
+
+See [sleep-report documentation](docs/sleep-reports.md) for field provenance,
+privacy, archive location, restart behavior and an automation example.
+
 ## Design tenets
 
 
-- **Scope is the live view — "what is happening right now."** Overnight sleep
-  scoring and staging (N1/N2/N3/REM, sleep-quality reports) are deliberately
-  *out* of scope: that is what the Emfit QS web dashboard is for and it is the
-  product's own purpose. Staging is also inherently retrospective — it wants
-  context windows and whole-night normalisation — so a real-time version would
-  be the weakest form of it. This card complements that dashboard rather than
-  shadowing it.
+- **The vitals card remains a live view.** It does not derive sleep
+  stages or quality scores from live readings. An optional cloud-only action
+  can fetch Emfit's retrospective, already-computed sleep report and publish
+  its metrics as separate Home Assistant sensors. Sleep classification and
+  scores remain Emfit's, not local estimates.
 - Browsers never talk to Emfit's servers; only the integration does. One
   poller per household regardless of how many dashboards are open.
 - The cloud side uses only the API that Emfit's own web app uses, as observed

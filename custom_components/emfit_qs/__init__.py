@@ -1,7 +1,9 @@
-"""Emfit QS (Cloud) — integration setup."""
+"""Emfit QS — integration setup. One entry per mat; it can use the Emfit
+cloud, the controller's local push, or both."""
 
 from __future__ import annotations
 
+from homeassistant.components import webhook
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant
@@ -11,11 +13,17 @@ from .api import EmfitCloudClient
 from .const import (
     CONF_BUFFER_HOURS,
     CONF_POLL_INTERVAL,
+    CONF_SERIAL,
+    CONF_STALE_S,
+    CONF_TOKEN,
+    CONF_WEBHOOK_ID,
     DEFAULT_BUFFER_HOURS,
     DEFAULT_POLL_INTERVAL,
+    DEFAULT_STALE_S,
     DOMAIN,
 )
 from .coordinator import EmfitQsCoordinator
+from .local import EmfitLocalFeed
 from .websocket import async_register_websocket
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
@@ -23,20 +31,36 @@ PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
 CONF_DEVICE_ID = "device_id"
 
 
+def _opt(entry: ConfigEntry, key: str, default):
+    return entry.options.get(key, entry.data.get(key, default))
+
+
+def has_cloud(entry: ConfigEntry) -> bool:
+    return CONF_USERNAME in entry.data and CONF_DEVICE_ID in entry.data
+
+
+def has_local(entry: ConfigEntry) -> bool:
+    return CONF_WEBHOOK_ID in entry.data and CONF_SERIAL in entry.data
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    client = EmfitCloudClient(
-        async_get_clientsession(hass),
-        entry.data[CONF_USERNAME],
-        entry.data[CONF_PASSWORD],
-    )
-    poll = entry.options.get(
-        CONF_POLL_INTERVAL, entry.data.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)
-    )
-    buffer_hours = entry.options.get(
-        CONF_BUFFER_HOURS, entry.data.get(CONF_BUFFER_HOURS, DEFAULT_BUFFER_HOURS)
-    )
+    buffer_s = _opt(entry, CONF_BUFFER_HOURS, DEFAULT_BUFFER_HOURS) * 3600
+
+    client = None
+    if has_cloud(entry):
+        client = EmfitCloudClient(
+            async_get_clientsession(hass),
+            entry.data[CONF_USERNAME],
+            entry.data[CONF_PASSWORD],
+        )
+    device_id = entry.data[CONF_DEVICE_ID] if client else entry.data[CONF_SERIAL]
     coordinator = EmfitQsCoordinator(
-        hass, entry, client, entry.data[CONF_DEVICE_ID], poll, buffer_hours * 3600
+        hass,
+        entry,
+        client,
+        device_id,
+        _opt(entry, CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),
+        buffer_s,
     )
 
     # Register the ws command and the coordinator BEFORE the first refresh:
@@ -47,7 +71,36 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     async_register_websocket(hass)
 
-    await coordinator.async_config_entry_first_refresh()
+    if has_local(entry):
+        feed = EmfitLocalFeed(
+            hass,
+            entry.data[CONF_SERIAL],
+            entry.data.get(CONF_TOKEN),
+            _opt(entry, CONF_STALE_S, DEFAULT_STALE_S),
+            buffer_s,
+            coordinator.on_local_update,
+        )
+        coordinator.attach_local(feed)
+        webhook_id = entry.data[CONF_WEBHOOK_ID]
+        webhook.async_register(
+            hass,
+            DOMAIN,
+            entry.title,
+            webhook_id,
+            feed.async_handle_webhook,
+            local_only=True,
+            allowed_methods=["GET", "POST"],
+        )
+        entry.async_on_unload(lambda: webhook.async_unregister(hass, webhook_id))
+        entry.async_on_unload(feed.async_start())
+
+    if client:
+        if coordinator.has_local:
+            # With a local feed, a cloud outage at startup must not hold the
+            # whole entry back: refresh, and let the poll retry on its own.
+            await coordinator.async_refresh()
+        else:
+            await coordinator.async_config_entry_first_refresh()
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))

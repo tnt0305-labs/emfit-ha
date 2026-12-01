@@ -1,30 +1,45 @@
-"""Polling coordinator: one polite poller per household.
+"""One coordinator per mat, fed by the Emfit cloud, the local push, or both.
 
-Each refresh makes two GETs:
+Cloud (polled; each refresh makes two GETs):
   /device/status/{device}           -> {description: "present"|..., from: unixMs}
   /monitor/{device}/since/{cursor}  -> measured_datapoints [[ts,hr,rr,mv],...]
                                        hrv_epochs [[ts,rmssd,_,lf%,hf%],...]
                                        (HTTP 400 while nobody is on the mat)
+Local (pushed): see local.py.
 
-A rolling in-memory buffer (BUFFER_WINDOW_S) is kept for the vitals card and
-served over a websocket command; an event on the HA bus tells open cards to
-fetch the tail.
+How the two combine when both are configured (measured on one device over
+three October nights, cloud period files vs the local JSONL):
+  - cloud points come every 4 s, local readings every 20 s; they do NOT share
+    timestamps (6-7% coincide, about chance for a 4 s grid);
+  - HR is the same estimate (same value 76-80% of the time within 4 s, median
+    difference 0); RR differs by a few tenths; ACTIVITY IS A DIFFERENT
+    MEASURE on the two paths and is never mixed;
+  - the cloud has its own gaps of up to 120 s.
+So the card's "auto" history is the cloud's points, plus local readings
+where the cloud has none: in its gaps (fill) and past its newest point
+(provisional: replaced once the cloud catches up). Entity values take the
+newest fresh reading, and say which source it came from.
+
+A rolling in-memory buffer (buffer_window_s) is served to the card over a
+websocket command; an event on the HA bus tells open cards to fetch the tail.
 """
 
 from __future__ import annotations
 
+import bisect
 import logging
 import time
 from datetime import timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import EmfitApiError, EmfitAuthError, EmfitCloudClient
 from .const import DOMAIN
+from .local import EmfitLocalFeed
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,19 +51,26 @@ EVENT_DATA_UPDATED = f"{DOMAIN}_data_updated"
 # "since last we've seen", smallest polite request.
 HRV_PASS_INTERVAL_S = 90
 HRV_LOOKBACK_S = 600
-# Blank live readings older than this (a reading from 5 minutes ago has no
+# Blank cloud readings older than this (a reading from 5 minutes ago has no
 # bearing on now).
 STALE_S = 180
+# A local reading counts as filling a cloud gap when no cloud point is
+# within this distance (3 cloud ticks).
+FILL_GAP_MS = 12_000
+
+SOURCE_CLOUD = "cloud"
+SOURCE_LOCAL = "local"
 
 
 class EmfitQsCoordinator(DataUpdateCoordinator[None]):
-    """Owns the cloud polling loop and the rolling vitals buffer."""
+    """Owns the cloud polling loop (if any), the local feed (if any), and the
+    rolling vitals buffer."""
 
     def __init__(
         self,
         hass: HomeAssistant,
         entry: ConfigEntry,
-        client: EmfitCloudClient,
+        client: EmfitCloudClient | None,
         device_id: str,
         poll_interval: int,
         buffer_window_s: int,
@@ -56,13 +78,16 @@ class EmfitQsCoordinator(DataUpdateCoordinator[None]):
         super().__init__(
             hass,
             _LOGGER,
+            # Explicit entry: the ContextVar fallback breaks in HA 2026.8.
+            config_entry=entry,
             name=f"{DOMAIN} {device_id}",
-            update_interval=timedelta(seconds=poll_interval),
+            update_interval=timedelta(seconds=poll_interval) if client else None,
         )
         self.entry = entry
         self.client = client
         self.device_id = device_id
         self.buffer_window_s = buffer_window_s
+        self.local: EmfitLocalFeed | None = None
 
         # t_ms -> {"hr": int|None, "rr": float|None, "mv": int|None}
         self._points: dict[int, dict[str, Any]] = {}
@@ -71,11 +96,45 @@ class EmfitQsCoordinator(DataUpdateCoordinator[None]):
         self._cursor_s: int | None = None  # unix seconds, newest vitals ts seen
         self._hrv_cursor_s: int | None = None  # newest HRV epoch ts seen
         self._last_hrv_pass_s: float = 0.0  # monotonic-ish wall time of last deep pass
-        self.presence: dict[str, Any] = {"isPresent": None, "fromMs": None}
+        self._cloud_presence: dict[str, Any] = {"isPresent": None, "fromMs": None}
+        if client is None:
+            self.last_update_success = False  # local only: nothing yet
+
+    @property
+    def has_cloud(self) -> bool:
+        return self.client is not None
+
+    @property
+    def has_local(self) -> bool:
+        return self.local is not None
+
+    @callback
+    def attach_local(self, feed: EmfitLocalFeed) -> None:
+        self.local = feed
+
+    @callback
+    def on_local_update(self) -> None:
+        """Called by the local feed on each push and when it goes stale.
+
+        async_update_listeners, not async_set_updated_data: the latter
+        reschedules the next cloud poll, and pushes every 20 s would keep a
+        30 s poll from ever running."""
+        if not self.has_cloud:
+            self.last_update_success = bool(self.local and self.local.alive)
+        self.hass.bus.async_fire(EVENT_DATA_UPDATED, {"entry_id": self.entry.entry_id})
+        self.async_update_listeners()
+
+    @property
+    def available(self) -> bool:
+        cloud_ok = self.has_cloud and self.last_update_success
+        local_ok = self.has_local and self.local.alive
+        return bool(cloud_ok or local_ok)
 
     # ------------------------------------------------------------------ poll
 
     async def _async_update_data(self) -> None:
+        if self.client is None:
+            return
         now_s = int(time.time())
         window_floor_s = now_s - self.buffer_window_s
 
@@ -159,7 +218,7 @@ class EmfitQsCoordinator(DataUpdateCoordinator[None]):
         if not isinstance(payload, dict):
             return
         desc = payload.get("description")
-        self.presence = {
+        self._cloud_presence = {
             "isPresent": desc.lower() == "present"
             if isinstance(desc, str)
             else None,
@@ -173,28 +232,58 @@ class EmfitQsCoordinator(DataUpdateCoordinator[None]):
 
     # ------------------------------------------------------- entity accessors
 
-    def _latest_fresh_point(self) -> dict[str, Any] | None:
+    def _cloud_fresh(self) -> tuple[int, dict[str, Any]] | None:
         if not self._points:
             return None
         t = max(self._points)
         if time.time() * 1000 - t > STALE_S * 1000:
             return None
-        return self._points[t]
+        return t, self._points[t]
+
+    def _newest(self, key: str) -> tuple[Any, str | None]:
+        """Newest fresh value of hr/rr across sources, with its source."""
+        best_t, best_v, best_src = None, None, None
+        c = self._cloud_fresh()
+        if c and c[1][key] is not None:
+            best_t, best_v, best_src = c[0], c[1][key], SOURCE_CLOUD
+        if self.local and self.local.alive and self.local.reading_t_ms is not None:
+            lv = self.local.points.get(self.local.reading_t_ms, {}).get(key)
+            if lv is not None and (best_t is None or self.local.reading_t_ms >= best_t):
+                best_v, best_src = lv, SOURCE_LOCAL
+        return best_v, best_src
 
     @property
     def heart_rate(self) -> int | None:
-        p = self._latest_fresh_point()
-        return p["hr"] if p else None
+        return self._newest("hr")[0]
 
     @property
     def respiratory_rate(self) -> float | None:
-        p = self._latest_fresh_point()
-        return p["rr"] if p else None
+        return self._newest("rr")[0]
+
+    @property
+    def activity_source(self) -> str:
+        # Activity is a different measure on the two paths: one source only.
+        return SOURCE_CLOUD if self.has_cloud else SOURCE_LOCAL
 
     @property
     def activity(self) -> int | None:
-        p = self._latest_fresh_point()
-        return p["mv"] if p else None
+        if self.has_cloud:
+            c = self._cloud_fresh()
+            return c[1]["mv"] if c else None
+        return self.local.fresh("activity_level_estimate") if self.local else None
+
+    def source_of(self, key: str) -> str | None:
+        if key in ("heart_rate", "respiratory_rate"):
+            return self._newest("hr" if key == "heart_rate" else "rr")[1]
+        if key == "activity":
+            return self.activity_source if self.activity is not None else None
+        if key == "rmssd":
+            return SOURCE_CLOUD if self.rmssd is not None else None
+        if key == "bed_presence":
+            return SOURCE_LOCAL if self.has_local and self.local.alive else (
+                SOURCE_CLOUD if self.has_cloud else None
+            )
+        return SOURCE_LOCAL
 
     @property
     def rmssd(self) -> float | None:
@@ -207,23 +296,122 @@ class EmfitQsCoordinator(DataUpdateCoordinator[None]):
         return self._hrv[t]["rmssd"]
 
     @property
+    def presence(self) -> dict[str, Any]:
+        """Local while its feed is alive (it is the faster witness), else cloud.
+        Local's start time is unknown for the state in force when HA started;
+        borrow the cloud's when both agree on the state."""
+        if self.local and self.local.alive:
+            p = dict(self.local.presence)
+            cp = self._cloud_presence
+            if p["fromMs"] is None and cp["isPresent"] == p["isPresent"]:
+                p["fromMs"] = cp["fromMs"]
+            return p
+        if self.has_cloud:
+            return self._cloud_presence
+        return {"isPresent": None, "fromMs": None}
+
+    @property
     def is_present(self) -> bool | None:
         return self.presence.get("isPresent")
 
+    @property
+    def sleep_state(self) -> str | None:
+        v = self.local.fresh("sleep_state_estimate") if self.local else None
+        return v if isinstance(v, str) else None
+
+    @property
+    def heart_rate_status(self) -> str | None:
+        v = self.local.fresh("heart_rate_status") if self.local else None
+        return v if isinstance(v, str) else None
+
+    @property
+    def intention_to_leave_bed(self) -> bool | None:
+        v = self.local.fresh("intention_to_leave_bed") if self.local else None
+        return v if isinstance(v, bool) else None
+
     # ------------------------------------------------------------ card payload
 
-    def history_payload(self, since_ms: int | None = None) -> dict[str, Any]:
+    def history_payload(
+        self,
+        since_ms: int | None = None,
+        source: str = "auto",
+        bed_since_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """Card payload. `source`: auto | cloud | local.
+
+        `bed` = the local feed's in_bed samples (every reading, empty bed
+        included) after bed_since_ms, for the card's presence strip. It has
+        its own cursor: while the bed is empty there are no vitals, so the
+        vitals cursor would stand still and resend hours of samples.
+
+        auto with both feeds: cloud points + local fill (confirmed), and local
+        readings past the newest cloud point (provisional). Provisional points
+        are always sent in full, whatever since_ms says, and the card replaces
+        its provisional tail with them on every fetch."""
         floor = since_ms or 0
+        cloud = self._points if self.has_cloud else {}
+        local = self.local.points if self.local else {}
+        # Branch on which feeds are CONFIGURED, not on which happen to hold
+        # data: a both-entry with an empty cloud buffer (empty bed) must still
+        # treat local readings as provisional, or they would stick in the card.
+        if source == "cloud" or (source == "auto" and not self.has_local):
+            confirmed = {t: dict(v, src=SOURCE_CLOUD) for t, v in cloud.items()}
+            provisional: dict[int, dict[str, Any]] = {}
+        elif source == "local" or (source == "auto" and not self.has_cloud):
+            confirmed = {t: dict(v, src=SOURCE_LOCAL) for t, v in local.items()}
+            provisional = {}
+        else:
+            confirmed, provisional = _merge(cloud, local)
+        prov_from = min(provisional) if provisional else None
         return {
             "points": [
-                {"t": t, **v} for t, v in sorted(self._points.items()) if t > floor
-            ],
+                {"t": t, **v}
+                for t, v in sorted(confirmed.items())
+                if t > floor
+            ]
+            + [{"t": t, **v} for t, v in sorted(provisional.items())],
+            "provisionalFromMs": prov_from,
+            "bed": [
+                {"t": t, "in": v}
+                for t, v in sorted(self.local.bed.items())
+                if t > (bed_since_ms or 0)
+            ]
+            if self.local and source != "cloud"
+            else [],
             "hrv": [
                 {"t": t, **v} for t, v in sorted(self._hrv.items()) if t > floor
-            ],
+            ]
+            if source != "local"
+            else [],
             "presence": self.presence,
             "windowMs": self.buffer_window_s * 1000,
         }
+
+
+def _merge(
+    cloud: dict[int, dict[str, Any]], local: dict[int, dict[str, Any]]
+) -> tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]]:
+    """Cloud points, plus local readings where the cloud has none. Local
+    activity is dropped (different measure). Returns (confirmed, provisional)."""
+    confirmed = {t: dict(v, src=SOURCE_CLOUD) for t, v in cloud.items()}
+    provisional: dict[int, dict[str, Any]] = {}
+    cloud_ts = sorted(cloud)
+    newest = cloud_ts[-1] if cloud_ts else None
+    for t, v in local.items():
+        if v["hr"] is None and v["rr"] is None:
+            continue  # nothing to add once activity is dropped
+        pt = {"hr": v["hr"], "rr": v["rr"], "mv": None, "src": SOURCE_LOCAL}
+        if newest is None or t > newest:
+            provisional[t] = pt
+            continue
+        i = bisect.bisect_left(cloud_ts, t)
+        near = min(
+            (abs(cloud_ts[j] - t) for j in (i - 1, i) if 0 <= j < len(cloud_ts)),
+            default=None,
+        )
+        if near is None or near > FILL_GAP_MS:
+            confirmed[t] = pt
+    return confirmed, provisional
 
 
 def _says_present(status: Any) -> bool:

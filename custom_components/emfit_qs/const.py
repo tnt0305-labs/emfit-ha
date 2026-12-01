@@ -18,3 +18,19 @@ DEFAULT_BUFFER_HOURS = 3
 MAX_BUFFER_HOURS = 48
 
 WS_CMD_HISTORY = f"{DOMAIN}/history"
+
+# An entry uses the cloud when it holds credentials, and local push when it
+# holds a webhook id; either or both. Entries made before local push existed
+# are cloud-only and need no migration.
+
+# Local push: the controller's "REST API" setting POSTs every reading to one
+# URL (20 s at the fastest interval, plus at once on in_bed / restless /
+# fast-movement / intention-to-leave changes). We give it an HA webhook.
+CONF_WEBHOOK_ID = "webhook_id"
+CONF_SERIAL = "serial_number"
+CONF_TOKEN = "token"
+# No local reading for this long = local feed down (entities fall back to the
+# cloud, or go unavailable without one). Same 75 s gate as our reference
+# logger: one lost 20 s POST does not flap the entities.
+CONF_STALE_S = "stale_seconds"
+DEFAULT_STALE_S = 75

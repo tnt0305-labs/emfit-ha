@@ -22,6 +22,7 @@
  *   type: custom:emfit-vitals-card
  *   entry_id: <config-entry id>   # optional; omit = server picks only/first
  *   hours: 3                      # optional visible window (capped at server windowMs)
+ *   source: auto                  # optional auto | cloud | local (integration with both feeds)
  *   title: Emfit Vitals           # optional
  */
 
@@ -295,7 +296,21 @@ function columnPaths(u, sidx, idx0, idx1) {
 //     hrv:[{x, rmssd, lfHf, hfPct}], presence:{isPresent, fromMs}|null }
 // where x = unix ms.
 function createMiniStore() {
-    const emfit = { hr: [], rr: [], mv: [], hrv: [], presence: null, lastUpdate: 0 };
+    // bed = the local feed's in_bed samples [{x, in}] (empty without local push).
+    const emfit = { hr: [], rr: [], mv: [], hrv: [], bed: [], presence: null, lastUpdate: 0 };
+    // Confirmed points (merged, deduped) and the provisional tail: local
+    // readings past the cloud's newest point, which the server resends in
+    // full on every fetch and the cloud's denser points later replace.
+    // emfit.hr/rr/mv = confirmed + provisional beyond it (what the chart draws).
+    const conf = { hr: [], rr: [], mv: [] };
+    let prov = { hr: [], rr: [], mv: [] };
+    function rebuildViews() {
+        for (const k of ['hr', 'rr', 'mv']) {
+            const c = conf[k];
+            const last = c.length ? c[c.length - 1].x : -Infinity;
+            emfit[k] = c.concat(prov[k].filter(pt => pt.x > last));
+        }
+    }
 
     // Merge incoming points into an existing series, dedupe by x (newest
     // write wins), and return sorted ascending.
@@ -317,11 +332,18 @@ function createMiniStore() {
             return sourceId === 'emfit' ? emfit : null;
         },
 
-        // Newest timestamp held across all series (unix ms), or null.
+        // Newest in_bed sample (unix ms), or null: the bed_since_ms cursor.
+        newestBedT() {
+            return emfit.bed.length ? emfit.bed[emfit.bed.length - 1].x : null;
+        },
+
+        // Newest CONFIRMED timestamp across all series (unix ms), or null.
+        // It is the since_ms cursor: the provisional tail must not advance
+        // it, or cloud points arriving later for that span would be skipped.
         newestT() {
             let newest = null;
             for (const key of ['hr', 'rr', 'mv', 'hrv']) {
-                const arr = emfit[key];
+                const arr = key === 'hrv' ? emfit.hrv : conf[key];
                 if (arr.length) {
                     const t = arr[arr.length - 1].x;
                     if (newest == null || t > newest) newest = t;
@@ -340,14 +362,25 @@ function createMiniStore() {
         ingest(resp, windowMs) {
             const pts = Array.isArray(resp?.points) ? resp.points : [];
             const hrv = Array.isArray(resp?.hrv) ? resp.hrv : [];
+            // Servers before 0.3.0 send no provisionalFromMs: all confirmed.
+            const provFrom = resp?.provisionalFromMs ?? null;
 
             const newHr = [], newRr = [], newMv = [];
+            const nextProv = { hr: [], rr: [], mv: [] };
             for (const p of pts) {
                 if (p == null || p.t == null) continue;
-                if (p.hr != null) newHr.push({ x: p.t, y: p.hr });
-                if (p.rr != null) newRr.push({ x: p.t, y: p.rr });
-                if (p.mv != null) newMv.push({ x: p.t, y: p.mv });
+                const isProv = provFrom != null && p.t >= provFrom;
+                const hr = isProv ? nextProv.hr : newHr;
+                const rr = isProv ? nextProv.rr : newRr;
+                const mv = isProv ? nextProv.mv : newMv;
+                if (p.hr != null) hr.push({ x: p.t, y: p.hr, src: p.src });
+                if (p.rr != null) rr.push({ x: p.t, y: p.rr, src: p.src });
+                if (p.mv != null) mv.push({ x: p.t, y: p.mv, src: p.src });
             }
+            const provChanged = ['hr', 'rr', 'mv'].some(k =>
+                nextProv[k].length !== prov[k].length ||
+                nextProv[k].some((pt, i) => pt.x !== prov[k][i].x || pt.y !== prov[k][i].y));
+            prov = nextProv;
             const newHrv = [];
             for (const h of hrv) {
                 if (h == null || h.t == null) continue;
@@ -359,11 +392,18 @@ function createMiniStore() {
                 });
             }
 
-            const changed = newHr.length || newRr.length || newMv.length || newHrv.length;
+            const newBed = [];
+            for (const b of (Array.isArray(resp?.bed) ? resp.bed : [])) {
+                if (b == null || b.t == null || typeof b.in !== 'boolean') continue;
+                newBed.push({ x: b.t, in: b.in });
+            }
+            emfit.bed = mergeSeries(emfit.bed, newBed);
 
-            emfit.hr  = mergeSeries(emfit.hr,  newHr);
-            emfit.rr  = mergeSeries(emfit.rr,  newRr);
-            emfit.mv  = mergeSeries(emfit.mv,  newMv);
+            const changed = newHr.length || newRr.length || newMv.length || newHrv.length || provChanged || newBed.length;
+
+            conf.hr   = mergeSeries(conf.hr,   newHr);
+            conf.rr   = mergeSeries(conf.rr,   newRr);
+            conf.mv   = mergeSeries(conf.mv,   newMv);
             emfit.hrv = mergeSeries(emfit.hrv, newHrv);
 
             if (resp?.presence) {
@@ -375,11 +415,13 @@ function createMiniStore() {
 
             if (windowMs) {
                 const cutoff = Date.now() - windowMs;
-                emfit.hr  = trimSeries(emfit.hr,  cutoff);
-                emfit.rr  = trimSeries(emfit.rr,  cutoff);
-                emfit.mv  = trimSeries(emfit.mv,  cutoff);
+                conf.hr   = trimSeries(conf.hr,   cutoff);
+                conf.rr   = trimSeries(conf.rr,   cutoff);
+                conf.mv   = trimSeries(conf.mv,   cutoff);
                 emfit.hrv = trimSeries(emfit.hrv, cutoff);
+                emfit.bed = trimSeries(emfit.bed, cutoff);
             }
+            rebuildViews();
 
             if (changed) emfit.lastUpdate = Date.now();
             return !!changed;
@@ -435,6 +477,33 @@ function computeSessions(sortedTsMs, gapMs = SESSION_GAP_MS) {
     return sessions;
 }
 
+// Local push states in_bed explicitly on every reading (every 20 s, sooner on
+// a change), so with it the card draws presence from that instead of guessing
+// from vitals gaps. A run ends where the state changes or where samples stop
+// for longer than this (no data is not "out of bed").
+const BED_SAMPLE_GAP_MS = 2 * 60 * 1000;
+
+/** [{x, in}] sorted -> { inRuns:[{from,to}], outRuns:[{from,to}] }. A run
+ * reaches the next sample (the state held until then) unless that sample is
+ * more than BED_SAMPLE_GAP_MS away. */
+function bedRuns(bed) {
+    const inRuns = [], outRuns = [];
+    let run = null;
+    for (let i = 0; i < bed.length; i++) {
+        const s = bed[i];
+        const next = bed[i + 1];
+        const reach = next && next.x - s.x <= BED_SAMPLE_GAP_MS ? next.x : s.x;
+        if (run && run.in === s.in && s.x - run.to <= BED_SAMPLE_GAP_MS) {
+            run.to = reach;
+        } else {
+            if (run) (run.in ? inRuns : outRuns).push({ from: run.from, to: run.to });
+            run = { in: s.in, from: s.x, to: reach };
+        }
+    }
+    if (run) (run.in ? inRuns : outRuns).push({ from: run.from, to: run.to });
+    return { inRuns, outRuns };
+}
+
 // ============ TOOLTIP VALUE FORMATTING (ported) ============
 
 function formatVal(scale, v) {
@@ -470,6 +539,7 @@ function createVitalsChart(opts) {
     let tooltipEl = null;
     let renderTimer = null;
     let chartSessions = []; // [{from, to}] in ms
+    let chartOutRuns = [];  // out-of-bed runs (local push only), for the presence strip
     const trackVisibility = TRACKS.reduce(
         (m, t) => (m[t.key] = t.defaultVisible !== false, m),
         {}
@@ -506,9 +576,13 @@ function createVitalsChart(opts) {
         collect(e.rr  || []);
         collect(e.mv  || []);
         collect(e.hrv || []);
+        // in_bed samples carry no y values, but they put the timeline on the
+        // axis while the bed is empty (no vitals then).
+        collect(e.bed || []);
 
         if (tsSet.size === 0) {
             chartSessions = [];
+            chartOutRuns = [];
             return [[], [], [], [], [], [], []];
         }
 
@@ -523,7 +597,16 @@ function createVitalsChart(opts) {
             ...(e.rr || []).map(pt => pt.x),
             ...(e.mv || []).map(pt => pt.x),
         ].sort((a, b) => a - b);
-        chartSessions = computeSessions(emfitVitalsTs);
+        if (e.bed && e.bed.length) {
+            // Explicit presence (local push): shade what the mat says, and
+            // keep its out-of-bed runs for the presence strip.
+            const runs = bedRuns(e.bed);
+            chartSessions = runs.inRuns;
+            chartOutRuns = runs.outRuns;
+        } else {
+            chartSessions = computeSessions(emfitVitalsTs);
+            chartOutRuns = [];
+        }
 
         const hrMap  = new Map((e.hr  || []).map(pt => [pt.x, pt.y]));
         const rrMap  = new Map((e.rr  || []).map(pt => [pt.x, pt.y]));
@@ -586,7 +669,7 @@ function createVitalsChart(opts) {
      * anything painted here sits underneath the lines.
      */
     function drawPresenceBox(u) {
-        if (!chartSessions.length) return;
+        if (!chartSessions.length && !chartOutRuns.length) return;
         const xMin = u.scales.x.min;
         const xMax = u.scales.x.max;
         if (xMin == null || xMax == null) return;
@@ -594,18 +677,33 @@ function createVitalsChart(opts) {
         const top    = u.bbox.top;
         const bottom = u.bbox.top + u.bbox.height;
         const ctx = u.ctx;
+        // Clip a run to the window; null when it is off-screen.
+        const span = (run) => {
+            const a = Math.max(run.from / 1000, xMin);
+            const b = Math.min(run.to / 1000, xMax);
+            if (b <= a) return null;
+            return [u.valToPos(a, 'x', true), u.valToPos(b, 'x', true)];
+        };
         ctx.save();
         ctx.fillStyle = 'rgba(0, 217, 255, 0.06)'; // soft cyan "in bed" accent
         for (const sess of chartSessions) {
-            const fromSec = sess.from / 1000;
-            const toSec   = sess.to   / 1000;
-            if (toSec < xMin || fromSec > xMax) continue; // off-screen
-            const a = Math.max(fromSec, xMin);
-            const b = Math.min(toSec,   xMax);
-            if (b <= a) continue;
-            const left  = u.valToPos(a, 'x', true);
-            const right = u.valToPos(b, 'x', true);
-            ctx.fillRect(left, top, right - left, bottom - top);
+            const s = span(sess);
+            if (s) ctx.fillRect(s[0], top, s[1] - s[0], bottom - top);
+        }
+        // Presence strip along the bottom, only with explicit in_bed samples
+        // (local push): cyan = in bed, grey = out of bed, blank = no data.
+        if (chartOutRuns.length || store.getRawData('emfit')?.bed?.length) {
+            const h = Math.max(3, Math.round(5 * (window.devicePixelRatio || 1)));
+            ctx.fillStyle = 'rgba(0, 217, 255, 0.55)';
+            for (const sess of chartSessions) {
+                const s = span(sess);
+                if (s) ctx.fillRect(s[0], bottom - h, s[1] - s[0], h);
+            }
+            ctx.fillStyle = 'rgba(128, 128, 128, 0.45)';
+            for (const run of chartOutRuns) {
+                const s = span(run);
+                if (s) ctx.fillRect(s[0], bottom - h, s[1] - s[0], h);
+            }
         }
         ctx.restore();
     }
@@ -1253,14 +1351,24 @@ class EmfitVitalsCard extends HTMLElement {
         const hours = Number(c.hours);
         const size = typeof c.value_size === 'string' ? c.value_size.toLowerCase() : '';
         const theme = typeof c.theme === 'string' ? c.theme.toLowerCase() : '';
+        const source = typeof c.source === 'string' ? c.source.toLowerCase() : '';
+        const prevSource = this._config?.source;
         this._config = {
             entry_id: typeof c.entry_id === 'string' && c.entry_id ? c.entry_id : null,
             hours: Number.isFinite(hours) && hours > 0 ? hours : 3,
             title: typeof c.title === 'string' ? c.title : null,
             value_size: size === 'large' ? 'large' : 'small',
             theme: theme === 'emfit' ? 'emfit' : 'ha',
+            source: source === 'cloud' || source === 'local' ? source : 'auto',
         };
         if (this._config.entry_id) this._entryId = this._config.entry_id;
+        if (prevSource && prevSource !== this._config.source) {
+            // Different data: start over rather than mix the two in one store.
+            this._store = createMiniStore();
+            if (this._chart) { this._chart.destroy(); this._chart = null; }
+            this._initialFetchDone = false;
+            this._lastFetchAttemptMs = 0;
+        }
         this._renderSkeleton();
         this._applyTitle();
         this._applyValueSize();
@@ -1513,6 +1621,31 @@ class EmfitVitalsCard extends HTMLElement {
         this._statusEl.classList.toggle('error', !!isError);
     }
 
+    // Status while there is nothing to plot. The integration still knows
+    // presence (the cloud keeps no history while the bed is empty, and an
+    // empty bed has no vitals), so say that instead of sounding disconnected.
+    _emptyStatus() {
+        const p = this._store.getRawData('emfit')?.presence;
+        if (!p) return 'Connected — waiting for Emfit data…';
+        if (p.isPresent) return 'In bed — waiting for the first readings…';
+        let since = '';
+        if (p.fromMs) {
+            const d = new Date(p.fromMs);
+            const sameDay = d.toDateString() === new Date().toDateString();
+            since = ' since ' + (sameDay
+                ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+                : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+        }
+        return `Not in bed${since} — vitals appear when someone lies down`;
+    }
+
+    _refreshStatus() {
+        // Anything drawable counts, the provisional tail included.
+        const e = this._store.getRawData('emfit');
+        const any = e.hr.length || e.rr.length || e.mv.length || e.hrv.length;
+        this._setStatus(any ? '' : this._emptyStatus());
+    }
+
     // ---- data flow ----
 
     _followSpanMs() {
@@ -1562,20 +1695,27 @@ class EmfitVitalsCard extends HTMLElement {
         }
     }
 
+    _historyMsg() {
+        const msg = { type: 'emfit_qs/history' };
+        if (this._entryId) msg.entry_id = this._entryId;
+        // Only send a non-default source: servers before 0.3.0 reject the key.
+        if (this._config?.source && this._config.source !== 'auto') msg.source = this._config.source;
+        return msg;
+    }
+
     async _initialFetch() {
         if (this._fetchInFlight || !this._hass) return;
         this._fetchInFlight = true;
         this._setStatus('Loading Emfit history…');
         try {
-            const msg = { type: 'emfit_qs/history' };
-            if (this._entryId) msg.entry_id = this._entryId;
+            const msg = this._historyMsg();
             const resp = await this._hass.connection.sendMessagePromise(msg);
             this._windowMs = resp?.windowMs || this._windowMs;
             if (!this._entryId && resp?.entryId) this._entryId = resp.entryId;
             this._store.ingest(resp, this._windowMs);
             this._initialFetchDone = true;
             const hasData = this._store.newestT() != null;
-            this._setStatus(hasData ? '' : 'Connected — waiting for Emfit data…');
+            if (hasData) this._setStatus(''); else this._refreshStatus();
             this._updateChipValues();
             if (this._chart) this._chart.renderNow();
         } catch (err) {
@@ -1595,16 +1735,18 @@ class EmfitVitalsCard extends HTMLElement {
         if (this._fetchInFlight) { this._pendingTailFetch = true; return; }
         this._fetchInFlight = true;
         try {
-            const msg = { type: 'emfit_qs/history' };
-            if (this._entryId) msg.entry_id = this._entryId;
+            const msg = this._historyMsg();
             const newest = this._store.newestT();
             if (newest != null) msg.since_ms = newest;
+            const newestBed = this._store.newestBedT();
+            if (newestBed != null) msg.bed_since_ms = newestBed;
             const resp = await this._hass.connection.sendMessagePromise(msg);
             this._windowMs = resp?.windowMs || this._windowMs;
             if (!this._entryId && resp?.entryId) this._entryId = resp.entryId;
             const changed = this._store.ingest(resp, this._windowMs);
+            // Every fetch: presence can change with nothing new to plot.
+            this._refreshStatus();
             if (changed) {
-                this._setStatus('');
                 this._updateChipValues();
                 if (this._chart) this._chart.scheduleRender();
             }
@@ -1699,6 +1841,19 @@ const EDITOR_SCHEMA = [
             },
         },
     },
+    {
+        name: 'source',
+        selector: {
+            select: {
+                mode: 'dropdown',
+                options: [
+                    { value: 'auto', label: 'Automatic — best available' },
+                    { value: 'cloud', label: 'Emfit cloud only' },
+                    { value: 'local', label: 'Local push only' },
+                ],
+            },
+        },
+    },
     { name: 'entry_id', selector: { text: {} } },
 ];
 
@@ -1707,15 +1862,17 @@ const EDITOR_LABELS = {
     hours: 'History window',
     value_size: 'Live value size',
     theme: 'Theme',
+    source: 'Data source',
     entry_id: 'Config entry ID',
 };
 
 const EDITOR_HELPERS = {
     hours: "Capped by the integration's history buffer (set in the integration options).",
+    source: 'Only matters when the integration uses both the cloud and local push. Automatic shows the cloud\'s denser history and fills its gaps with local readings.',
     entry_id: 'Leave blank unless the account has more than one Emfit device.',
 };
 
-const EDITOR_DEFAULTS = { hours: 3, value_size: 'small', theme: 'ha' };
+const EDITOR_DEFAULTS = { hours: 3, value_size: 'small', theme: 'ha', source: 'auto' };
 
 class EmfitVitalsCardEditor extends HTMLElement {
     constructor() {

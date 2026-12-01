@@ -1,0 +1,89 @@
+<!--
+  Presence-strip harness for emfit-vitals-card (local push `bed` samples).
+  Same stubs as card-harness.html; serve from the repo root:
+      python -m http.server 8899 --bind 127.0.0.1
+      http://127.0.0.1:8899/dev/presence-harness.html
+
+  Scenarios:
+    empty  — bed empty for 3 h: no vitals, only in_bed=false samples every 20 s
+             (what a cloud+local entry serves right after an HA restart)
+    night  — out 3h->2h, in 2h->30min (cloud vitals every 4 s), out since
+    cloud  — cloud only, no `bed` samples: old gap-based shading, no strip
+  window.__ready resolves with {errors, statuses}.
+-->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>emfit presence harness</title>
+<style>
+  body { margin: 0; padding: 16px; background: #111418; font-family: system-ui, sans-serif; width: 900px; }
+  h2 { color: #888; font: 500 13px/1 system-ui; margin: 18px 0 8px; }
+</style>
+</head>
+<body>
+<h2>empty bed (local samples only)</h2><div id="empty"></div>
+<h2>night: out → in (cloud vitals) → out</h2><div id="night"></div>
+<h2>cloud only (no bed samples)</h2><div id="cloud"></div>
+
+<script src="../www/emfit-vitals-card.js"></script>
+<script>
+customElements.define('ha-icon', class extends HTMLElement {
+  connectedCallback() { this.style.display = 'inline-block'; this.textContent = '●'; }
+});
+customElements.define('ha-card', class extends HTMLElement {
+  connectedCallback() { if (!this.style.display) this.style.display = 'block'; }
+});
+customElements.define('ha-form', class extends HTMLElement {});
+
+const NOW = Date.now(), H = 3600e3;
+const bedSamples = (from, to, inBed) => {
+  const out = [];
+  for (let t = from; t <= to; t += 20000) out.push({ t, in: inBed });
+  return out;
+};
+const vitals = (from, to) => {
+  const out = [];
+  for (let t = from; t <= to; t += 4000) {
+    const p = (t - from) / (to - from);
+    out.push({ t, hr: Math.round(66 + 8 * Math.sin(p * 20)), rr: 14, mv: Math.round(40 + 50 * Math.abs(Math.sin(p * 90))), src: 'cloud' });
+  }
+  return out;
+};
+
+const SCEN = {
+  empty: { points: [], hrv: [], provisionalFromMs: null,
+           bed: bedSamples(NOW - 3 * H, NOW, false),
+           presence: { isPresent: false, fromMs: NOW - 3.2 * H }, windowMs: 12 * H, entryId: 'x' },
+  night: { points: vitals(NOW - 2 * H, NOW - 0.5 * H), hrv: [], provisionalFromMs: null,
+           bed: [...bedSamples(NOW - 3 * H, NOW - 2 * H - 20000, false),
+                 ...bedSamples(NOW - 2 * H, NOW - 0.5 * H, true),
+                 ...bedSamples(NOW - 0.5 * H + 20000, NOW, false)],
+           presence: { isPresent: false, fromMs: NOW - 0.5 * H }, windowMs: 12 * H, entryId: 'x' },
+  cloud: { points: vitals(NOW - 2 * H, NOW - 0.5 * H), hrv: [],
+           presence: { isPresent: false, fromMs: NOW - 0.5 * H }, windowMs: 12 * H, entryId: 'x' },
+};
+
+const errors = [];
+window.addEventListener('error', e => errors.push(String(e.message)));
+window.addEventListener('unhandledrejection', e => errors.push('rejection: ' + e.reason));
+
+function mount(id) {
+  const el = document.createElement('emfit-vitals-card');
+  el.setConfig({ hours: 3, title: 'EMFIT — ' + id, value_size: 'small', theme: 'ha' });
+  document.getElementById(id).appendChild(el);
+  el.hass = { themes: { darkMode: true }, connection: {
+    subscribeEvents: async () => (() => {}),
+    sendMessagePromise: async () => SCEN[id] } };
+  return el;
+}
+
+window.__ready = (async () => {
+  const cards = ['empty', 'night', 'cloud'].map(mount);
+  await new Promise(r => setTimeout(r, 1500));
+  const statuses = cards.map(c => (c.shadowRoot || c).querySelector('.status')?.textContent ?? '(no .status)');
+  return { errors, statuses };
+})();
+</script>
+</body>
+</html>

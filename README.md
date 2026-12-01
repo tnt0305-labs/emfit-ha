@@ -1,22 +1,29 @@
 # Emfit QS for Home Assistant (integration + vitals card)
 
-**Status: unofficial community build (v0.2.0), shared privately with Emfit's
-knowledge. Not a public release, not made or supported by Emfit.** It has run
-daily on one household's Home Assistant since July 2026.
+**Status: unofficial community build (v0.3.0, local push in progress), shared
+privately with Emfit's knowledge. Not a public release, not made or supported
+by Emfit.** It has run daily on one household's Home Assistant since July 2026.
 
 > ⚠ **Not a medical device, and not an alarm.** It shows what the Emfit cloud
-> reports, about a minute late, and goes quiet whenever the cloud does. Do not
-> rely on it for safety monitoring.
+> and/or the controller report, up to about a minute late, and goes quiet when
+> its sources do. Do not rely on it for safety monitoring.
 
 Two pieces, HACS-shaped:
 
-- `custom_components/emfit_qs/` — cloud-polling integration. Config flow takes
-  the user's Emfit QS email/password, performs the same login the Emfit web
-  dashboard uses (`POST https://qs-api.emfit.com/api/v1/login` → bearer JWT,
-  ~7-day lifetime), and a single coordinator polls per household at a
-  configurable, deliberately polite interval (default 30 s). Entities for
-  HR / RR / activity / bed presence (+ HRV where available) plus a rolling
-  in-memory buffer served to the card over a websocket command.
+- `custom_components/emfit_qs/` — one entry per mat, fed by either or both of:
+  - **the Emfit cloud**: the config flow takes the user's Emfit QS
+    email/password, performs the same login the Emfit web dashboard uses
+    (`POST https://qs-api.emfit.com/api/v1/login` → bearer JWT, ~7-day
+    lifetime), and polls at a configurable, deliberately polite interval
+    (default 30 s). Adds HRV, and refills the history after an HA restart.
+  - **local push**: the controller's REST API setting POSTs each reading to an
+    HA webhook (every 20 s at its fastest, and at once on state changes). No
+    cloud involved. See *Local push* below.
+
+  Entities for HR / RR / activity / bed presence (+ HRV with the cloud; sleep
+  state, heart-rate status and intention-to-leave-bed with local push), each
+  with a `source` attribute, plus a rolling in-memory buffer served to the
+  card over a websocket command.
 - `www/emfit-vitals-card.js` — self-contained Lovelace card (no CDN deps)
   rendering the vitals timeline: HR/RR/activity traces with bed-presence
   shading. uPlot (MIT, `www/vendor-tmp/LICENSE-uPlot.txt`) is inlined, so the
@@ -30,15 +37,46 @@ Two pieces, HACS-shaped:
    `/local/emfit-vitals-card.js`, type *JavaScript module* (or, for a YAML
    dashboard, under `lovelace: resources:`).
 4. Restart Home Assistant (the integration only loads on a core restart).
-5. Settings → Devices & services → Add integration → **Emfit QS (Cloud)**. Give
-   your Emfit QS email and password and the **device ID**: the long number in
-   the device's page URL on qs.emfit.com.
+5. Settings → Devices & services → Add integration → **Emfit QS**, then pick
+   *Emfit cloud*, *Emfit cloud and local push*, or *Local push only*. The cloud
+   needs your Emfit QS email and password and the **device ID**: the long
+   number in the device's page URL on qs.emfit.com. Local push needs the
+   controller's serial number.
 6. Add the card: `type: custom:emfit-vitals-card` (or pick it in the card
    picker and use its editor).
 
-Entities: heart rate, respiratory rate, activity, HRV (RMSSD) and a bed-presence
-binary sensor. The poll interval (default 30 s) and the history buffer (1–48 h)
-are under the integration's *Configure*.
+Entities: heart rate, respiratory rate, activity, bed presence; HRV (RMSSD)
+with the cloud; sleep state, heart-rate status and intention-to-leave-bed with
+local push. The poll interval, the history buffer (1–48 h) and turning local
+push on for an existing cloud entry are under the integration's *Configure*.
+
+## Local push
+
+The controller has a REST API page at `http://<controller-ip>/sleep_config.html`
+with a single **Server URL**. Set it to the webhook URL the integration shows
+(after setup, and in *Configure*), leave *Use HTTPS* off, save, and press
+*Refresh status*: it should say OK. The URL may include a port (tested
+2026-11-11). Optional: set a token in the integration and the same value on
+the controller as a Bearer token or custom header.
+
+Things to know:
+
+- **One URL.** If something else already receives the push, either point the
+  controller at HA instead, or have that receiver forward each reading to the
+  webhook.
+- **No buffering on the controller.** Readings sent while HA restarts are lost
+  (the cloud, if configured, refills the history).
+- **Activity is a different number on the two paths.** The local
+  `activity_level_estimate` and the cloud's activity are not the same measure,
+  so they are never mixed: with the cloud configured, activity comes from the
+  cloud; local-only entries use the local value.
+- **With both feeds**, the live entity values use the newest fresh reading
+  (usually local) and say so in their `source` attribute. The card's history
+  is the cloud's points (every 4 s), plus local readings (every 20 s) where the
+  cloud has none: in its gaps, and past its newest point until it catches up.
+  The two do not share timestamps; HR agrees (same value most of the time,
+  median difference 0), RR differs by a few tenths.
+- The local feed counts as down after 75 s without a reading (configurable).
 
 ## Card options
 
@@ -50,6 +88,7 @@ dialog at all, since HA won't rewrite a file it didn't author.
 | key | default | meaning |
 | --- | --- | --- |
 | `entry_id` | first entry | which Emfit config entry to read, if several |
+| `source` | `auto` | with both feeds: `auto` = cloud history with local fill (see *Local push*); `cloud` or `local` = that feed only |
 | `hours` | `3` | width of the follow-latest window (capped by the integration's buffer) |
 | `title` | none | header text |
 | `value_size` | `small` | `small` = live value inline on each legend chip, all in the header; `large` = value stacked over its label as a readout tile for wall tablets read at a distance, with the tiles on their own row and the secondary chips + reset moved to a legend strip under the chart (Emfit's arrangement, and it keeps a wide readout row from pushing the reset chip onto a second line) |

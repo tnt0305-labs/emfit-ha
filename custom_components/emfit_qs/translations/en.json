@@ -2,6 +2,15 @@
   "config": {
     "step": {
       "user": {
+        "title": "Emfit QS",
+        "description": "Where should Home Assistant get the data? Local push needs the controller's REST API setting. The cloud adds HRV and fills the history after a Home Assistant restart.",
+        "menu_options": {
+          "cloud": "Emfit cloud",
+          "both": "Emfit cloud and local push",
+          "local": "Local push only (no cloud)"
+        }
+      },
+      "cloud": {
         "title": "Emfit QS account",
         "description": "Sign in with your Emfit QS credentials. The device ID is the long number shown in the device's page URL on qs.emfit.com.",
         "data": {
@@ -12,44 +21,103 @@
           "buffer_hours": "History buffer (hours)"
         }
       },
+      "both": {
+        "title": "Emfit QS account",
+        "description": "Sign in with your Emfit QS credentials. The device ID is the long number shown in the device's page URL on qs.emfit.com. The next step sets up local push.",
+        "data": {
+          "username": "Email",
+          "password": "Password",
+          "device_id": "Device ID",
+          "poll_interval": "Poll interval (seconds)",
+          "buffer_hours": "History buffer (hours)"
+        }
+      },
+      "local": {
+        "title": "Emfit QS local push",
+        "description": "The controller will POST each reading to Home Assistant. Enter its serial number. A token is optional: if you set one, give the controller the same value as a Bearer token or a custom header.",
+        "data": {
+          "serial_number": "Serial number",
+          "token": "Token (optional)"
+        }
+      },
       "reauth_confirm": {
         "title": "Re-authenticate Emfit QS",
         "data": {
           "username": "Email",
           "password": "Password"
         }
+      },
+      "discovery_confirm": {
+        "title": "Emfit QS found",
+        "description": "Found Emfit QS **{serial}** at {host} (firmware {fw}).\n\nSubmit, and Home Assistant sets the mat to send its readings here, with a private token so only this mat is accepted. Nothing to copy or type. This replaces any push target already set on the mat; the Emfit app keeps working."
       }
+    },
+    "create_entry": {
+      "local": "Now open the controller's REST API page (http://<controller-ip>/sleep_config.html), set Server URL to:\n\n{webhook_url}\n\nleave Use HTTPS off, save, and press Refresh status: it should say OK. If the URL above uses a host name, try Home Assistant's IP address instead. The URL is also shown in this entry's options."
     },
     "error": {
       "invalid_auth": "Emfit rejected the email/password.",
       "cannot_connect": "Could not reach the Emfit cloud.",
-      "invalid_device": "Logged in, but that device ID was not accepted."
+      "invalid_device": "Logged in, but that device ID was not accepted.",
+      "mat_unreachable": "Couldn't reach the mat. Is it still on the network?",
+      "mat_rejected": "The mat refused the new settings.",
+      "mat_cannot_reach_ha": "The mat saved the settings but can't reach Home Assistant. Check that Home Assistant's local address (Settings → System → Network) is one the mat can reach.",
+      "no_internal_url": "Home Assistant doesn't know its own local address. Set it under Settings → System → Network, then try again."
     },
     "abort": {
       "already_configured": "This Emfit device is already configured.",
-      "reauth_successful": "Re-authentication successful."
-    }
+      "reauth_successful": "Re-authentication successful.",
+      "not_emfit": "This device didn't identify itself as an Emfit mat."
+    },
+    "flow_title": "{name}"
   },
   "options": {
     "step": {
       "init": {
         "title": "Emfit QS options",
+        "description": "Local push URL for the controller: {webhook_url}",
         "data": {
-          "poll_interval": "Poll interval (seconds)",
-          "buffer_hours": "History buffer (hours)"
+          "poll_interval": "Cloud poll interval (seconds)",
+          "buffer_hours": "History buffer (hours)",
+          "local_push": "Also use local push from the controller",
+          "serial_number": "Controller serial number (needed to turn on local push)",
+          "token": "Local push token (optional)",
+          "stale_seconds": "Local feed counts as down after no reading for (seconds)"
         }
       }
+    },
+    "error": {
+      "serial_required": "Enter the controller's serial number to turn on local push."
     }
   },
   "entity": {
     "sensor": {
-      "heart_rate": { "name": "Heart rate" },
-      "respiratory_rate": { "name": "Respiratory rate" },
-      "activity": { "name": "Activity" },
-      "rmssd": { "name": "HRV RMSSD" }
+      "heart_rate": {
+        "name": "Heart rate"
+      },
+      "respiratory_rate": {
+        "name": "Respiratory rate"
+      },
+      "activity": {
+        "name": "Activity"
+      },
+      "rmssd": {
+        "name": "HRV RMSSD"
+      },
+      "sleep_state": {
+        "name": "Sleep state"
+      },
+      "heart_rate_status": {
+        "name": "Heart rate status"
+      }
     },
     "binary_sensor": {
-      "bed_presence": { "name": "Bed presence" }
+      "bed_presence": {
+        "name": "Bed presence"
+      },
+      "intention_to_leave_bed": {
+        "name": "Intention to leave bed"
+      }
     }
   }
 }

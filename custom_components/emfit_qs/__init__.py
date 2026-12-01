@@ -24,6 +24,7 @@ from .const import (
 )
 from .coordinator import EmfitQsCoordinator
 from .local import EmfitLocalFeed
+from .report_state import clear_report
 from .services import async_register_sleep_report_service
 from .websocket import async_register_websocket
 
@@ -117,5 +118,6 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
+        clear_report(hass, entry.entry_id)
         hass.data[DOMAIN].pop(entry.entry_id, None)
     return ok

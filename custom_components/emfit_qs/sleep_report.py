@@ -1,0 +1,346 @@
+"""Private, lossless capture of an Emfit cloud sleep-period response.
+
+The cloud computes scores, stages and recovery metrics. No sleep scoring
+or finality inference happens here. An archived period may be unfinished
+or updated by Emfit later; changed versions are retained separately.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import stat
+import tempfile
+from datetime import datetime, timedelta
+from typing import Any
+
+
+class ReportValidationError(ValueError):
+    """The request or response is not suitable for a report capture."""
+
+
+_DEVICE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}\Z")
+_PERIOD_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}\Z")
+_DATE_TEXT = re.compile(r"[0-9TtZz:+.\- /]{0,64}\Z")
+_IDENTITY_FIELDS = ("id", "object_id", "device_id")
+_TIME_FIELDS = (
+    "from_utc", "to_utc", "time_start", "time_end",
+    "time_start_gmt_offset", "time_user_gmt_offset",
+)
+_NUMERIC_FIELDS = (
+    "time_duration", "sleep_duration", "sleep_onset_duration",
+    "sleep_awakenings", "time_in_bed_duration", "sleep_efficiency",
+    "sleep_score", "sleep_score_2", "bed_exit_count", "bed_exit_duration",
+    "tossnturn_count", "hrv_rmssd_morning", "hrv_rmssd_evening",
+    "hrv_recovery_total", "hrv_recovery_ratio", "hrv_recovery_rate",
+    "hrv_recovery_integrated", "hrv_lf", "hrv_hf", "hrv_qual1", "hrv_qual2",
+) + tuple(
+    f"sleep_class_{stage}_{measure}"
+    for stage in ("awake", "light", "deep", "rem")
+    for measure in ("duration", "percent")
+) + tuple(
+    f"measured_{metric}_{measure}"
+    for metric in ("hr", "rr", "activity", "rmssd")
+    for measure in ("avg", "min", "max")
+)
+_SERIES_FIELDS = (
+    "measured_datapoints", "sleep_epoch_datapoints", "hrv_rmssd_datapoints",
+    "tossnturn_datapoints", "bed_exit_periods", "navigation_data",
+    "minitrend_datestamps",
+)
+_KNOWN_FIELDS = frozenset(
+    _IDENTITY_FIELDS + _TIME_FIELDS + _NUMERIC_FIELDS + _SERIES_FIELDS
+    + ("snoring_data",)
+)
+
+
+def validate_device_id(value: Any) -> str:
+    """Return a path-safe cloud device identifier."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        raise ReportValidationError("Cloud device ID must be a string or integer")
+    result = str(value)
+    if not _DEVICE_ID.fullmatch(result):
+        raise ReportValidationError("Cloud device ID contains unsupported characters")
+    return result
+
+
+def _validate_fetch_time(value: Any) -> str:
+    if not isinstance(value, str) or len(value) > 64:
+        raise ReportValidationError("Fetch time must be an ISO timestamp in UTC")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as err:
+        raise ReportValidationError("Fetch time must be an ISO timestamp in UTC") from err
+    if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
+        raise ReportValidationError("Fetch time must be an ISO timestamp in UTC")
+    return value
+
+
+def _is_number(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    return isinstance(value, float) and math.isfinite(value)
+
+
+def _safe_identity(value: Any) -> bool:
+    return value is None or (
+        isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    ) or (isinstance(value, str) and bool(_PERIOD_ID.fullmatch(value)))
+
+
+def _safe_time(value: Any) -> bool:
+    return value is None or _is_number(value) or (
+        isinstance(value, str) and bool(_DATE_TEXT.fullmatch(value))
+    )
+
+
+def _shape(value: Any, *, present: bool, count_object: bool = False) -> dict[str, Any]:
+    """Describe a series without exposing its contents in the action response."""
+    if not present:
+        kind = "missing"
+    elif value is None:
+        kind = "null"
+    elif isinstance(value, list):
+        kind = "list"
+    elif isinstance(value, dict):
+        kind = "object"
+    elif isinstance(value, bool):
+        kind = "boolean"
+    elif _is_number(value):
+        kind = "number"
+    elif isinstance(value, str):
+        kind = "string"
+    else:
+        kind = "unsupported"
+    count = len(value) if isinstance(value, list) else None
+    if count_object and isinstance(value, dict):
+        count = len(value)
+    return {"type": kind, "count": count}
+
+
+def prepare_report(
+    payload: Any, device_id: str, fetched_at_utc: str
+) -> dict[str, Any]:
+    """Validate an observed sleep-period response and return bounded metadata.
+
+    Values are carried through as reported by Emfit. Missing values stay
+    missing, and invalid values are indicated rather than invented.
+    """
+    device = validate_device_id(device_id)
+    fetch_time = _validate_fetch_time(fetched_at_utc)
+    if not isinstance(payload, dict) or not payload:
+        raise ReportValidationError("Expected a nonempty sleep-period JSON object")
+    if not all(isinstance(key, str) for key in payload):
+        raise ReportValidationError("Sleep-period JSON object has invalid field names")
+    if payload.get("error") or payload.get("errors") or payload.get("success") is False:
+        raise ReportValidationError("Cloud response reports an error, not a sleep period")
+    status = payload.get("status")
+    if isinstance(status, str) and status.lower() in ("error", "failed", "failure"):
+        raise ReportValidationError("Cloud response reports an error, not a sleep period")
+
+    has_identity_or_time = any(
+        key in payload and payload[key] is not None
+        for key in _IDENTITY_FIELDS + ("from_utc", "to_utc", "time_start", "time_end")
+    )
+    has_report_data = any(key in payload for key in _NUMERIC_FIELDS + _SERIES_FIELDS)
+    if not has_identity_or_time or not has_report_data:
+        raise ReportValidationError(
+            "Cloud response does not match the observed sleep-period schema"
+        )
+
+    reported_device = payload.get("device_id")
+    if reported_device is not None:
+        try:
+            matched_device = validate_device_id(reported_device)
+        except ReportValidationError as err:
+            raise ReportValidationError("Response has an invalid cloud device ID") from err
+        if matched_device != device:
+            raise ReportValidationError(
+                "Response cloud device ID does not match the configured device"
+            )
+        device_status = "matched"
+    else:
+        device_status = "unverified_missing"
+
+    invalid_fields: list[str] = []
+    period: dict[str, Any] = {}
+    for key in _IDENTITY_FIELDS + _TIME_FIELDS:
+        if key not in payload:
+            continue
+        value = payload[key]
+        safe = _safe_identity(value) if key in _IDENTITY_FIELDS else _safe_time(value)
+        period[key] = value if safe else None
+        if not safe:
+            invalid_fields.append(key)
+
+    scalars: dict[str, Any] = {}
+    for key in _NUMERIC_FIELDS:
+        if key not in payload:
+            continue
+        value = payload[key]
+        if value is None or _is_number(value):
+            scalars[key] = value
+        else:
+            scalars[key] = None
+            invalid_fields.append(key)
+
+    series = {
+        key: _shape(payload.get(key), present=key in payload)
+        for key in _SERIES_FIELDS
+    }
+    invalid_fields.extend(
+        key for key, shape in series.items()
+        if shape["type"] not in ("list", "null", "missing")
+    )
+    return {
+        "schema_status": "report_received",
+        "cloud_device_id": device,
+        "device_id_status": device_status,
+        "fetched_at_utc": fetch_time,
+        "period_id": (
+            period.get("id")
+            if period.get("id") is not None
+            else period.get("object_id")
+        ),
+        "period": period,
+        "scalars": scalars,
+        "series": series,
+        "snoring_data": _shape(
+            payload.get("snoring_data"),
+            present="snoring_data" in payload,
+            count_object=True,
+        ),
+        "recognized_fields": sorted(_KNOWN_FIELDS.intersection(payload)),
+        "other_field_count": len(set(payload).difference(_KNOWN_FIELDS)),
+        "invalid_fields": sorted(set(invalid_fields)),
+    }
+
+
+def _canonical_json(payload: Any) -> str:
+    try:
+        return json.dumps(
+            payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            allow_nan=False,
+            separators=(",", ":"),
+        )
+    except (ValueError, TypeError, OverflowError, RecursionError) as err:
+        raise ReportValidationError("Response cannot be archived as finite JSON") from err
+
+
+def _ensure_directory(path: Path, *, private: bool) -> None:
+    """Create archive directories, without changing an existing health root."""
+    try:
+        path.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+        raise ReportValidationError("Archive path contains a symlink or non-directory")
+    if private:
+        os.chmod(path, 0o700, follow_symlinks=False)
+
+
+def _verify_existing(path: Path, expected_hash: str) -> bool:
+    """Verify an identical capture and never follow a symlink."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(info.st_mode):
+        raise ReportValidationError("Archive report path is not a regular file")
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        with os.fdopen(fd, "r", encoding="utf-8") as handle:
+            envelope = json.load(handle)
+    except (json.JSONDecodeError, UnicodeError) as err:
+        raise ReportValidationError(
+            "Existing report archive is invalid; it was not overwritten"
+        ) from err
+    if not isinstance(envelope, dict) or "response" not in envelope:
+        raise ReportValidationError(
+            "Existing report archive is invalid; it was not overwritten"
+        )
+    actual_hash = hashlib.sha256(
+        _canonical_json(envelope["response"]).encode("utf-8")
+    ).hexdigest()
+    if envelope.get("payload_sha256") != expected_hash or actual_hash != expected_hash:
+        raise ReportValidationError(
+            "Existing report archive differs; it was not overwritten"
+        )
+    return True
+
+
+def write_report(
+    config_dir: str, payload: Any, device_id: str, fetched_at_utc: str
+) -> dict[str, Any]:
+    """Save complete cloud response once per content hash, privately.
+
+    This synchronous function must run in the HA executor. Changed versions
+    of a period receive a different content hash and a separate archive.
+    """
+    summary = prepare_report(payload, device_id, fetched_at_utc)
+    data_json = _canonical_json(payload)
+    digest = hashlib.sha256(data_json.encode("utf-8")).hexdigest()
+    config = Path(config_dir)
+    if not config.is_absolute() or not config.is_dir():
+        raise ReportValidationError(
+            "HA configuration directory must be an existing absolute directory"
+        )
+    config = config.resolve(strict=True)
+    health_root = config / "terveys_arkisto"
+    _ensure_directory(health_root, private=False)
+    cloud_root = health_root / "emfit_cloud"
+    _ensure_directory(cloud_root, private=True)
+    device_root = cloud_root / summary["cloud_device_id"]
+    _ensure_directory(device_root, private=True)
+    target = device_root / f"report_{digest}.json"
+    if _verify_existing(target, digest):
+        result = "already_saved"
+    else:
+        envelope = {
+            "schema_version": 1,
+            "source": {
+                "endpoint": (
+                    "https://qs-api.emfit.com/api/v1/presence/"
+                    f"{summary['cloud_device_id']}/latest"
+                ),
+                "device_id": summary["cloud_device_id"],
+                "fetched_at_utc": summary["fetched_at_utc"],
+            },
+            "payload_sha256": digest,
+            "response": payload,
+        }
+        archive_json = _canonical_json(envelope) + "\n"
+        fd, temporary = tempfile.mkstemp(
+            prefix=".report-", suffix=".tmp", dir=device_root
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                os.fchmod(handle.fileno(), 0o600)
+                handle.write(archive_json)
+                handle.flush()
+                os.fsync(handle.fileno())
+            if _verify_existing(target, digest):
+                result = "already_saved"
+            else:
+                os.replace(temporary, target)
+                result = "saved"
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+    return {
+        **summary,
+        "result": result,
+        "saved_file": str(target),
+        "payload_sha256": digest,
+    }

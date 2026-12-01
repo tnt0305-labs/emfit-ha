@@ -96,7 +96,7 @@ class EmfitReportSensorDescription(SensorEntityDescription):
     decimals: int = 2
 
 
-# API field, Finnish display name, icon, displayed unit, divisor, decimals.
+# API field, English display name, icon, displayed unit, divisor, decimals.
 # Duration fields in the API are SECONDS. Other fields retain the cloud value.
 _REPORT_METRICS: tuple[tuple[str, str, str, str | None, int, int], ...] = (
     ("time_duration", "Period duration", "mdi:clock-outline", "h", 3600, 2),
@@ -116,8 +116,8 @@ _REPORT_METRICS: tuple[tuple[str, str, str, str | None, int, int], ...] = (
     ("hrv_recovery_ratio", "HRV recovery ratio", "mdi:heart", None, 1, 2),
     ("hrv_recovery_rate", "HRV recovery rate", "mdi:heart", None, 1, 2),
     ("hrv_recovery_integrated", "HRV recovery integrated", "mdi:heart", None, 1, 1),
-    ("hrv_lf", "HRV LF", "mdi:chart-line", None, 1, 0),
-    ("hrv_hf", "HRV HF", "mdi:chart-line", None, 1, 0),
+    ("hrv_lf", "HRV LF", "mdi:chart-line", "%", 1, 0),
+    ("hrv_hf", "HRV HF", "mdi:chart-line", "%", 1, 0),
     ("hrv_qual1", "HRV quality 1", "mdi:check-circle-outline", None, 1, 0),
     ("hrv_qual2", "HRV quality 2", "mdi:check-circle-outline", None, 1, 0),
     ("sleep_class_awake_duration", "Awake duration", "mdi:eye-outline", "h", 3600, 2),

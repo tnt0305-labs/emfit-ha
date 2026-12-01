@@ -19,6 +19,10 @@ from datetime import datetime, timedelta
 from typing import Any
 
 
+ARCHIVE_DIRECTORY = "emfit_qs_reports"
+MAX_REPORT_BYTES = 50 * 1024 * 1024
+
+
 class ReportValidationError(ValueError):
     """The request or response is not suitable for a report capture."""
 
@@ -288,6 +292,8 @@ def write_report(
     """
     summary = prepare_report(payload, device_id, fetched_at_utc)
     data_json = _canonical_json(payload)
+    if len(data_json.encode("utf-8")) > MAX_REPORT_BYTES:
+        raise ReportValidationError("Cloud report exceeds the archive size limit")
     digest = hashlib.sha256(data_json.encode("utf-8")).hexdigest()
     config = Path(config_dir)
     if not config.is_absolute() or not config.is_dir():
@@ -295,11 +301,9 @@ def write_report(
             "HA configuration directory must be an existing absolute directory"
         )
     config = config.resolve(strict=True)
-    health_root = config / "terveys_arkisto"
-    _ensure_directory(health_root, private=False)
-    cloud_root = health_root / "emfit_cloud"
-    _ensure_directory(cloud_root, private=True)
-    device_root = cloud_root / summary["cloud_device_id"]
+    archive_root = config / ARCHIVE_DIRECTORY
+    _ensure_directory(archive_root, private=True)
+    device_root = archive_root / summary["cloud_device_id"]
     _ensure_directory(device_root, private=True)
     target = device_root / f"report_{digest}.json"
     if _verify_existing(target, digest):

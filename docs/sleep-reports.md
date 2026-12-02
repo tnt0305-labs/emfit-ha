@@ -94,6 +94,14 @@ not on-device sleep-state estimates. The local REST push remains untouched.
 - Files: `sleep_report.py` (validation/archive), `report_state.py`
   (in-memory state and startup restore), `services.py` (manual action),
   `sensor.py` (41 report sensors).
+- History (developer tools, not part of the integration yet): Emfit's
+  `presence/{device}/{period_id}` returns any past period, and every report
+  carries `navigation_data`, the index of all periods. Two scripts in `dev/`
+  load past periods into the archive (`backfill_sleep_reports.py`) and then
+  into HA's long-term statistics (`import_report_statistics.py`), so trend
+  charts start with the user's history. Long-time Emfit owners will want
+  this; new owners won't need it. Whether it ships, and how (automatic, a
+  button, request rate), waits on Emfit's view.
 - Changing the cloud report schema should be reviewed against actual Emfit
   responses; unknown fields are archived but are not automatically exposed.
 - The archive is opt-in in the sense that data is only fetched after the

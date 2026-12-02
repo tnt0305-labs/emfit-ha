@@ -1,6 +1,6 @@
 # Emfit QS for Home Assistant (integration + vitals card)
 
-**Status: unofficial community build (v0.3.0, local push in progress), shared
+**Status: unofficial community build (v0.5.0: live vitals, local push, cloud sleep reports), shared
 privately with Emfit's knowledge. Not a public release, not made or supported
 by Emfit.** It has run daily on one household's Home Assistant since July 2026.
 

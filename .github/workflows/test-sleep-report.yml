@@ -1,0 +1,28 @@
+name: Cloud sleep report checks
+on:
+  push:
+    paths:
+      - "custom_components/emfit_qs/**"
+      - "tests/**"
+      - ".github/workflows/test-sleep-report.yml"
+  pull_request:
+    paths:
+      - "custom_components/emfit_qs/**"
+      - "tests/**"
+      - ".github/workflows/test-sleep-report.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sleep-report:
+    name: Python syntax and cloud report unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Compile integration
+        run: python -m compileall -q custom_components/emfit_qs
+      - name: Test cloud report parsing and private archive
+        run: python -m unittest discover -s tests -p "test_*.py" -v

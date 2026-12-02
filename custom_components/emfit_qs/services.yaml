@@ -1,0 +1,14 @@
+fetch_sleep_report:
+  name: Fetch full sleep report
+  description: >-
+    Fetch Emfit's latest cloud sleep period, preserve its full response
+    privately on disk and update the 41 nightly report sensors. This
+    action is manual; no background schedule is added.
+  fields:
+    config_entry_id:
+      name: Emfit cloud integration
+      description: Optional when exactly one Emfit cloud device is configured.
+      required: false
+      selector:
+        config_entry:
+          integration: emfit_qs

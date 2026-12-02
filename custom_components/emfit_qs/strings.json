@@ -82,7 +82,8 @@
           "local_push": "Also use local push from the controller",
           "serial_number": "Controller serial number (needed to turn on local push)",
           "token": "Local push token (optional)",
-          "stale_seconds": "Local feed counts as down after no reading for (seconds)"
+          "stale_seconds": "Local feed counts as down after no reading for (seconds)",
+          "report_retention_days": "Keep archived cloud sleep reports for (days; 0 = forever)"
         }
       }
     },

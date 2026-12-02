@@ -21,6 +21,22 @@ recovery metrics. The data is not rescored or restaged in Home Assistant.
 These are values from Emfit's latest **period**, not necessarily a
 finalized or medically verified night. Emfit may recalculate a period.
 
+**"Latest" means Emfit's last period, deliberately.** If a night is split
+(the sleeper gets up and returns to bed), Emfit records separate periods,
+and the sensors show whichever one ended last. That is the report exactly as
+Emfit gives it; this integration does not stitch periods into a "night".
+Every report sensor carries `period_id`, `from_utc` and `to_utc` attributes,
+so an automation can always tell which period it is looking at.
+
+**Fields Emfit does not send stay unknown.** All 41 sensors are created for
+every cloud entry. A field that is null, or missing from Emfit's response,
+leaves its sensor `unknown` rather than removing it, so it fills in if Emfit
+starts (or resumes) sending it. Known case: `measured_activity_min` and
+`measured_activity_max`. Observations in July 2026 listed `_min`/`_max` for all
+four `measured_*` metrics, but responses in December 2026 carry only
+`measured_activity_avg`. Emfit's documentation does not cover these cloud
+fields, so this may be a change on Emfit's side.
+
 ## Fetch a report
 
 Add an Emfit cloud account (or cloud + local push) through the existing
@@ -55,6 +71,16 @@ This folder is *not* published through `/local`. Report file and
 subdirectory permissions are restricted. Each distinct response is stored
 under a SHA-256 content hash and is not overwritten; later recalculations
 receive another filename.
+
+**Retention.** By default every capture is kept forever. To limit the
+archive, set *Keep archived cloud sleep reports for (days)* in the
+integration's options (Settings > Devices & services > Emfit QS >
+Configure); 0 means forever. After each successful fetch, captures older
+than that are deleted. The capture just saved or confirmed is never
+deleted, so the latest report always survives a restart. Only regular files
+named like archive captures are removed: symlinks, other files and folders
+in the archive are left alone. Note that this folder lives under `/config`,
+so Home Assistant backups include it.
 
 Only bounded, known scalar fields and report timestamps are exposed
 as sensor states/attributes. No account credentials, device IDs, personal

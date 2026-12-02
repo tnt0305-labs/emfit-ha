@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import stat
 import tempfile
+import time
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -286,13 +287,48 @@ def _verify_existing(path: Path, expected_hash: str) -> bool:
     return True
 
 
+_ARCHIVE_FILE = re.compile(r"report_[0-9a-f]{64}\.json\Z")
+
+
+def prune_reports(device_root: Path, keep: Path, retention_days: int, now: float) -> int:
+    """Delete archived captures older than retention_days; return how many.
+
+    Link policy: never follow. The caller has already verified device_root is
+    a real directory (not a symlink). Only regular files whose names match the
+    archive pattern are candidates; symlinks, directories, temp files and
+    anything else are left alone. `keep` (the capture just saved or confirmed)
+    is never deleted, so the latest report always survives.
+    """
+    if retention_days <= 0:
+        return 0
+    cutoff = now - retention_days * 86400
+    keep_name = keep.name
+    removed = 0
+    with os.scandir(device_root) as entries:
+        for entry in entries:
+            if entry.name == keep_name or not _ARCHIVE_FILE.fullmatch(entry.name):
+                continue
+            try:
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                if entry.stat(follow_symlinks=False).st_mtime >= cutoff:
+                    continue
+                os.unlink(entry.path)  # unlink removes the name; it never follows
+                removed += 1
+            except FileNotFoundError:
+                continue
+    return removed
+
+
 def write_report(
-    config_dir: str, payload: Any, device_id: str, fetched_at_utc: str
+    config_dir: str, payload: Any, device_id: str, fetched_at_utc: str,
+    retention_days: int = 0,
 ) -> dict[str, Any]:
     """Save complete cloud response once per content hash, privately.
 
     This synchronous function must run in the HA executor. Changed versions
     of a period receive a different content hash and a separate archive.
+    With retention_days > 0, older captures are pruned after the save.
     """
     summary = prepare_report(payload, device_id, fetched_at_utc)
     data_json = _canonical_json(payload)
@@ -346,9 +382,11 @@ def write_report(
                 os.unlink(temporary)
             except FileNotFoundError:
                 pass
+    pruned = prune_reports(device_root, target, retention_days, time.time())
     return {
         **summary,
         "result": result,
         "saved_file": str(target),
         "payload_sha256": digest,
+        "pruned_reports": pruned,
     }

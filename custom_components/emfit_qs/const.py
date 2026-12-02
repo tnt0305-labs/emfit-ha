@@ -19,6 +19,12 @@ MAX_BUFFER_HOURS = 48
 
 WS_CMD_HISTORY = f"{DOMAIN}/history"
 
+# Cloud sleep-report archive (cloud entries): after each successful save,
+# delete captures older than this many days. 0 = keep forever (the default).
+CONF_REPORT_RETENTION_DAYS = "report_retention_days"
+DEFAULT_REPORT_RETENTION_DAYS = 0
+MAX_REPORT_RETENTION_DAYS = 3650
+
 # An entry uses the cloud when it holds credentials, and local push when it
 # holds a webhook id; either or both. Entries made before local push existed
 # are cloud-only and need no migration.

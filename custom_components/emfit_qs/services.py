@@ -20,7 +20,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.service import async_register_admin_service
 
 from .api import EmfitApiError, EmfitAuthError
-from .const import DOMAIN
+from .const import CONF_REPORT_RETENTION_DAYS, DEFAULT_REPORT_RETENTION_DAYS, DOMAIN
 from .report_state import publish_report
 from .sleep_report import ReportValidationError, validate_device_id, write_report
 
@@ -125,6 +125,9 @@ def async_register_sleep_report_service(hass: HomeAssistant) -> None:
                     payload,
                     device_id,
                     fetched_at,
+                    coordinator.entry.options.get(
+                        CONF_REPORT_RETENTION_DAYS, DEFAULT_REPORT_RETENTION_DAYS
+                    ),
                 )
             except ReportValidationError as err:
                 raise HomeAssistantError(str(err)) from err

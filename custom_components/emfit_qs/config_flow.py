@@ -31,15 +31,18 @@ from .api import EmfitApiError, EmfitAuthError, EmfitCloudClient
 from .const import (
     CONF_BUFFER_HOURS,
     CONF_POLL_INTERVAL,
+    CONF_REPORT_RETENTION_DAYS,
     CONF_SERIAL,
     CONF_STALE_S,
     CONF_TOKEN,
     CONF_WEBHOOK_ID,
     DEFAULT_BUFFER_HOURS,
     DEFAULT_POLL_INTERVAL,
+    DEFAULT_REPORT_RETENTION_DAYS,
     DEFAULT_STALE_S,
     DOMAIN,
     MAX_BUFFER_HOURS,
+    MAX_REPORT_RETENTION_DAYS,
     MIN_POLL_INTERVAL,
 )
 
@@ -52,6 +55,7 @@ CONF_LOCAL_PUSH = "local_push"
 _POLL = vol.All(int, vol.Range(min=MIN_POLL_INTERVAL, max=600))
 _BUFFER = vol.All(int, vol.Range(min=1, max=MAX_BUFFER_HOURS))
 _STALE = vol.All(int, vol.Range(min=30, max=600))
+_RETENTION = vol.All(int, vol.Range(min=0, max=MAX_REPORT_RETENTION_DAYS))
 
 
 def webhook_url(hass: HomeAssistant, webhook_id: str) -> str:
@@ -421,6 +425,11 @@ class EmfitQsOptionsFlow(OptionsFlow):
                 schema[vol.Optional(CONF_TOKEN)] = str
         if local:
             schema[vol.Required(CONF_STALE_S, default=cur(CONF_STALE_S, DEFAULT_STALE_S))] = _STALE
+        if cloud:
+            schema[vol.Required(
+                CONF_REPORT_RETENTION_DAYS,
+                default=cur(CONF_REPORT_RETENTION_DAYS, DEFAULT_REPORT_RETENTION_DAYS),
+            )] = _RETENTION
 
         url = webhook_url(self.hass, entry.data[CONF_WEBHOOK_ID]) if local else "(local push is off)"
         return self.async_show_form(

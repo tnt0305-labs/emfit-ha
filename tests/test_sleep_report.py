@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -157,6 +158,51 @@ class SleepReportTests(unittest.TestCase):
             changed = report.write_report(root, newer, DEVICE, FETCHED_AT)
             self.assertEqual(changed["result"], "saved")
             self.assertNotEqual(first["saved_file"], changed["saved_file"])
+
+    def test_default_retention_keeps_every_capture(self):
+        with tempfile.TemporaryDirectory() as root:
+            old = Path(report.write_report(root, sample_payload(), DEVICE, FETCHED_AT)["saved_file"])
+            os.utime(old, (0, 0))  # 1970: older than any cutoff
+            new = report.write_report(root, dict(sample_payload(), sleep_score=74), DEVICE, FETCHED_AT)
+            self.assertEqual(new["pruned_reports"], 0)
+            self.assertTrue(old.is_file())
+
+    def test_retention_prunes_only_old_regular_archive_files(self):
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as outside:
+            old = Path(report.write_report(root, sample_payload(), DEVICE, FETCHED_AT)["saved_file"])
+            folder = old.parent
+            os.utime(old, (0, 0))
+            recent = Path(report.write_report(
+                root, dict(sample_payload(), sleep_score=72), DEVICE, FETCHED_AT)["saved_file"])
+            # A link named like an archive, pointing at an old file outside the archive.
+            victim = Path(outside) / "victim.json"
+            victim.write_text("{}", encoding="utf-8")
+            os.utime(victim, (0, 0))
+            link = folder / ("report_" + "a" * 64 + ".json")
+            os.symlink(victim, link)
+            # An old file whose name is not an archive name.
+            foreign = folder / "notes.json"
+            foreign.write_text("{}", encoding="utf-8")
+            os.utime(foreign, (0, 0))
+
+            newest = report.write_report(
+                root, dict(sample_payload(), sleep_score=74), DEVICE, FETCHED_AT, 30)
+            self.assertEqual(newest["pruned_reports"], 1)
+            self.assertFalse(old.exists())
+            self.assertTrue(recent.is_file())
+            self.assertTrue(Path(newest["saved_file"]).is_file())
+            self.assertTrue(link.is_symlink())
+            self.assertTrue(victim.is_file())
+            self.assertTrue(foreign.is_file())
+
+    def test_retention_never_removes_the_capture_just_confirmed(self):
+        with tempfile.TemporaryDirectory() as root:
+            saved = Path(report.write_report(root, sample_payload(), DEVICE, FETCHED_AT)["saved_file"])
+            os.utime(saved, (0, 0))
+            again = report.write_report(root, sample_payload(), DEVICE, FETCHED_AT, 1)
+            self.assertEqual(again["result"], "already_saved")
+            self.assertEqual(again["pruned_reports"], 0)
+            self.assertTrue(saved.is_file())
 
 
 if __name__ == "__main__":

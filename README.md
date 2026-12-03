@@ -118,6 +118,12 @@ Things to know:
   median difference 0), RR differs by a few tenths.
 - The local feed counts as down after 75 s without a reading (configurable).
 
+## A ready-made dashboard
+
+Want something to start from? [docs/dashboard.md](docs/dashboard.md) has a
+paste-in Sleep dashboard: live vitals, Emfit's latest sleep report, and
+30-day trends, built from the bundled card and Home Assistant's own cards.
+
 ## Card options
 
 Editable in the card's own visual editor (a schema-driven

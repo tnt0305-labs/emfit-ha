@@ -6,6 +6,8 @@
   ],
   "config_flow": true,
   "dependencies": [
+    "frontend",
+    "http",
     "webhook"
   ],
   "documentation": "https://github.com/tnt0305-labs/emfit-ha",
@@ -13,7 +15,7 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/tnt0305-labs/emfit-ha/issues",
   "requirements": [],
-  "version": "0.5.0",
+  "version": "0.6.0",
   "zeroconf": [
     {
       "type": "_emfit._tcp.local."

@@ -24,7 +24,7 @@ _LOGGER = logging.getLogger(__name__)
 
 # Identify ourselves honestly: an explicit product user agent, so Emfit can
 # tell this integration's traffic apart.
-_USER_AGENT = "emfit-qs-homeassistant/0.5.0 (unofficial community integration)"
+_USER_AGENT = "emfit-qs-homeassistant/0.6.0 (unofficial community integration)"
 _HEADERS = {"User-Agent": _USER_AGENT, "Accept": "application/json"}
 
 

@@ -1,14 +1,14 @@
 # Emfit QS for Home Assistant (integration + vitals card)
 
-**Status: unofficial community build (v0.5.0: live vitals, local push, cloud sleep reports), shared
-privately with Emfit's knowledge. Not a public release, not made or supported
-by Emfit.** It has run daily on one household's Home Assistant since July 2026.
+**Status: unofficial community integration (v0.6.0: live vitals, local push,
+cloud sleep reports), published with Emfit's agreement. Not made or supported by
+Emfit.** It has run daily on one household's Home Assistant since July 2026.
 
 > ⚠ **Not a medical device, and not an alarm.** It shows what the Emfit cloud
 > and/or the controller report, up to about a minute late, and goes quiet when
 > its sources do. Do not rely on it for safety monitoring.
 
-Two pieces, HACS-shaped:
+Two pieces, one install:
 
 - `custom_components/emfit_qs/` — one entry per mat, fed by either or both of:
   - **the Emfit cloud**: the config flow takes the user's Emfit QS
@@ -24,26 +24,33 @@ Two pieces, HACS-shaped:
   state, heart-rate status and intention-to-leave-bed with local push), each
   with a `source` attribute, plus a rolling in-memory buffer served to the
   card over a websocket command.
-- `www/emfit-vitals-card.js` — self-contained Lovelace card (no CDN deps)
-  rendering the vitals timeline: HR/RR/activity traces with bed-presence
-  shading. uPlot (MIT, `www/vendor-tmp/LICENSE-uPlot.txt`) is inlined, so the
-  card loads nothing from the internet.
+- `custom_components/emfit_qs/frontend/emfit-vitals-card.js` — self-contained
+  Lovelace card (no CDN deps) rendering the vitals timeline: HR/RR/activity
+  traces with bed-presence shading. The integration serves it and loads it on
+  every dashboard, so there is no resource to add. uPlot (MIT,
+  `frontend/LICENSE-uPlot.txt`) is inlined, so the card loads nothing from the
+  internet.
 
-## Install (manual; there is no HACS listing)
+## Install
 
-1. Copy `custom_components/emfit_qs/` to `/config/custom_components/emfit_qs/`.
-2. Copy `www/emfit-vitals-card.js` to `/config/www/`.
-3. Add it as a dashboard resource: Settings → Dashboards → ⋮ → Resources →
-   `/local/emfit-vitals-card.js`, type *JavaScript module* (or, for a YAML
-   dashboard, under `lovelace: resources:`).
-4. Restart Home Assistant (the integration only loads on a core restart).
-5. Settings → Devices & services → Add integration → **Emfit QS**, then pick
+**HACS:** HACS → ⋮ → Custom repositories → add this repository's URL as type
+*Integration*, then download **Emfit QS**. **Manual:** copy
+`custom_components/emfit_qs/` to `/config/custom_components/emfit_qs/`.
+Then:
+
+1. Restart Home Assistant (the integration only loads on a core restart).
+2. Settings → Devices & services → Add integration → **Emfit QS**, then pick
    *Emfit cloud*, *Emfit cloud and local push*, or *Local push only*. The cloud
    needs your Emfit QS email and password and the **device ID**: the long
    number in the device's page URL on qs.emfit.com. Local push needs the
    controller's serial number.
-6. Add the card: `type: custom:emfit-vitals-card` (or pick it in the card
-   picker and use its editor).
+3. Add the card: `type: custom:emfit-vitals-card` (or pick it in the card
+   picker and use its editor). Reload the browser tab once after installing
+   or upgrading.
+
+Upgrading from a manual install that used `/local/emfit-vitals-card.js`: remove
+that dashboard resource and the file in `/config/www/`. Until you do, the old
+copy may load first and win.
 
 Entities: heart rate, respiratory rate, activity, bed presence; HRV (RMSSD)
 with the cloud; sleep state, heart-rate status and intention-to-leave-bed with
@@ -161,5 +168,5 @@ privacy, archive location, restart behavior and an automation example.
 ## License
 
 MIT — see [LICENSE](LICENSE). The bundled uPlot is also MIT
-(`www/vendor-tmp/LICENSE-uPlot.txt`). "Emfit" and "QS" are Emfit Ltd's
+(`custom_components/emfit_qs/frontend/LICENSE-uPlot.txt`). "Emfit" and "QS" are Emfit Ltd's
 names, used here only to say what this integration talks to.

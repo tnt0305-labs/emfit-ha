@@ -3,11 +3,18 @@ cloud, the controller's local push, or both."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from homeassistant.components import webhook
+from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
 from .api import EmfitCloudClient
 from .const import (
@@ -31,6 +38,25 @@ from .websocket import async_register_websocket
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
 CONF_DEVICE_ID = "device_id"
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+# The vitals card ships inside the integration (HACS installs only
+# custom_components/emfit_qs/), so one install gives both. It is loaded on
+# every dashboard as an extra frontend module; no Lovelace resource to add.
+# The ?v= query busts browser caches on upgrade. A copy also loaded the old
+# way (/local/ resource) is harmless: the card skips its second definition.
+CARD_URL = f"/{DOMAIN}/emfit-vitals-card.js"
+CARD_PATH = Path(__file__).parent / "frontend" / "emfit-vitals-card.js"
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    integration = await async_get_integration(hass, DOMAIN)
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(CARD_URL, str(CARD_PATH), True)]
+    )
+    add_extra_js_url(hass, f"{CARD_URL}?v={integration.version}")
+    return True
 
 
 def _opt(entry: ConfigEntry, key: str, default):

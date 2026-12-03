@@ -6,6 +6,9 @@ permission from Emfit Ltd; the integration is not developed, maintained or
 supported by Emfit.** It has run daily on one household's Home Assistant since
 July 2026. See [Project Status and Disclaimer](#project-status-and-disclaimer).
 
+[![Open your Home Assistant instance and open this repository.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tnt0305-labs&repository=emfit-ha&category=integration)
+(opens it in your own Home Assistant; details under [Install](#install))
+
 > ⚠ **Not a medical device, and not an alarm.** It shows what the Emfit cloud
 > and/or the controller report, up to about a minute late, and goes quiet when
 > its sources do. Do not rely on it for safety monitoring.
@@ -35,13 +38,32 @@ Two pieces, one install:
 
 ## Install
 
-**HACS:** HACS → ⋮ → Custom repositories → add this repository's URL as type
-*Integration*, then download **Emfit QS**. **Manual:** copy
-`custom_components/emfit_qs/` to `/config/custom_components/emfit_qs/`.
+[![Open your Home Assistant instance and open this repository.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tnt0305-labs&repository=emfit-ha&category=integration)
+
+The button opens this integration in **your own** Home Assistant: in the built-in
+**Marketplace** on Home Assistant 2026.11 and later, in **HACS** before that. (The
+first time, my.home-assistant.io asks for your Home Assistant's address.) Then
+click **Download**.
+
+Without the button:
+
+- **Home Assistant 2026.11 or later:** Settings → Marketplace, search for
+  **EMFIT QS Community**, Download.
+- **Earlier versions, with HACS:** HACS, search for **EMFIT QS Community**,
+  Download.
+- **Not listed yet where you look?** Add it as a custom repository: paste
+  `https://github.com/tnt0305-labs/emfit-ha` as type *Integration* (Marketplace:
+  *Add from link*, which asks you to sign in to GitHub once; HACS: ⋮ → *Custom
+  repositories*).
+- **Manual:** copy `custom_components/emfit_qs/` to
+  `/config/custom_components/emfit_qs/`.
+
 Then:
 
 1. Restart Home Assistant (the integration only loads on a core restart).
-2. Settings → Devices & services → Add integration → **Emfit QS**, then pick
+2. If your mat announces itself on the network, Home Assistant shows it under
+   Settings → Devices & services → **Discovered**: click **Add**. Otherwise:
+   Settings → Devices & services → Add integration → **EMFIT QS Community**, then pick
    *Emfit cloud*, *Emfit cloud and local push*, or *Local push only*. The cloud
    needs your Emfit QS email and password and the **device ID**: the long
    number in the device's page URL on qs.emfit.com. Local push needs the

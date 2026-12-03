@@ -22,6 +22,7 @@
  *   type: custom:emfit-vitals-card
  *   entry_id: <config-entry id>   # optional; omit = server picks only/first
  *   hours: 3                      # optional visible window (capped at server windowMs)
+ *   default_view: period          # optional period | 10m | 1h | hours (chips switch it)
  *   source: auto                  # optional auto | cloud | local (integration with both feeds)
  *   title: Emfit Vitals           # optional
  */
@@ -63,6 +64,18 @@ const EMFIT_UPLOT_CSS = ".uplot, .uplot *, .uplot *::before, .uplot *::after {bo
 if (customElements.get('emfit-vitals-card')) return;
 
 // ============ CONSTANTS (ported from vitals-chart.js) ============
+
+// View presets (from the author's sleep-logging dashboard): which window the
+// chart frames while following live. Order = chip order.
+const VIEWS = [
+    { id: 'period', icon: 'mdi:bed', label: 'Bed',
+      title: 'Presence period: from when Emfit says this stretch in bed began (or the last one, if the bed is empty)' },
+    { id: '10m', label: '10m', title: 'Last 10 minutes' },
+    { id: '1h',  label: '1h',  title: 'Last hour' },
+];
+// 'hours' (the card's `hours` setting) is selectable as default_view only.
+const VIEW_IDS = [...VIEWS.map(v => v.id), 'hours'];
+const PERIOD_MIN_MS = 10 * 60 * 1000;
 
 // Gap between consecutive dense-vitals timestamps that we treat as "left the
 // bed". Drives presence-block shading; below this two readings are in the
@@ -524,11 +537,13 @@ function formatVal(scale, v) {
 //   opts.store            mini-store exposing getRawData('emfit')
 //   opts.host             element to resolve theme CSS custom props against
 //   opts.getFollowSpanMs  () => visible-window ms while in follow mode
+//   opts.getFollowRange({firstMs, lastMs, sessions}) => {min, max} ms or null;
+//                         when given, it frames follow mode (view presets)
 //   opts.onUserZoom       called when a gesture takes the user out of follow
 //   opts.onFollowChange(following) called on every follow-mode transition
 //   opts.onVisibilityChange({key, visible})
 function createVitalsChart(opts) {
-    const { mountEl, wrapEl, store, host, getFollowSpanMs, onUserZoom, onFollowChange, onVisibilityChange } = opts;
+    const { mountEl, wrapEl, store, host, getFollowSpanMs, getFollowRange, onUserZoom, onFollowChange, onVisibilityChange } = opts;
 
     if (typeof uPlot === 'undefined') {
         console.error('[emfit-vitals-card] vendored uPlot missing — build is broken');
@@ -626,11 +641,25 @@ function createVitalsChart(opts) {
         ];
     }
 
-    // Follow mode: slide the visible window to end at the newest sample.
+    // Follow mode: re-frame on every update. With getFollowRange the card's
+    // view preset decides the window (clamped to the data); otherwise slide a
+    // fixed span to end at the newest sample.
     function applyFollowWindow(data) {
         const xs = data ? data[0] : plot.data[0];
         if (!xs || xs.length === 0) return;
+        const first = xs[0];
         const last = xs[xs.length - 1];
+        const r = getFollowRange
+            ? getFollowRange({ firstMs: first * 1000, lastMs: last * 1000, sessions: chartSessions })
+            : null;
+        if (r) {
+            const min = Math.max(first, r.min / 1000);
+            const max = Math.min(last, r.max / 1000);
+            if (max - min >= 60) {
+                plot.setScale('x', { min, max });
+                return;
+            }
+        }
         const spanSec = Math.max(60, (getFollowSpanMs() || 3 * 3600e3) / 1000);
         plot.setScale('x', { min: Math.max(xs[0], last - spanSec), max: last });
     }
@@ -1099,6 +1128,9 @@ function createVitalsChart(opts) {
         toggleTrack,
         getTrackVisibility: () => ({ ...trackVisibility }),
         isFollowing: () => !userHasZoomed,
+        // Visible x range in ms (harness/tests), or null before first paint.
+        getXRange: () => (plot && plot.scales.x.min != null
+            ? { min: plot.scales.x.min * 1000, max: plot.scales.x.max * 1000 } : null),
         destroy,
     };
 }
@@ -1190,7 +1222,8 @@ ha-card { overflow: hidden; }
 :host(.evc-large) .evc-chip-val:not(:empty) { margin-left: 0; }
 /* The reset chip has no value to stack — don't let it stretch into a tall
    empty box beside the readouts. */
-:host(.evc-large) .evc-chip.reset { align-self: center; }
+:host(.evc-large) .evc-chip.reset,
+:host(.evc-large) .evc-chip.view { align-self: center; }
 /* Secondary tracks (hidden by default) stay compact even in large mode: the
    big readout belongs to the metrics you actually watch, which is also why
    Emfit tiles only its primary three. */
@@ -1219,7 +1252,7 @@ ha-card { overflow: hidden; }
 /* Their readout tile: a saturated rounded square holding a white icon, with
    the value stacked over its label alongside. The square is painted with
    currentColor, which is already the series colour on each chip. */
-:host(.evc-emfit.evc-large) .evc-chip:not(.reset):not(.secondary) {
+:host(.evc-emfit.evc-large) .evc-chip:not(.reset):not(.view):not(.secondary) {
     background: var(--evc-surface-alt);
     border: 1px solid var(--evc-border);
     border-radius: 10px;
@@ -1228,7 +1261,7 @@ ha-card { overflow: hidden; }
     gap: 0;
     align-items: stretch;
 }
-:host(.evc-emfit.evc-large) .evc-chip:not(.reset):not(.secondary):hover { opacity: 1; }
+:host(.evc-emfit.evc-large) .evc-chip:not(.reset):not(.view):not(.secondary):hover { opacity: 1; }
 :host(.evc-emfit.evc-large) .evc-chip.off { opacity: 0.45; }
 :host(.evc-emfit.evc-large) .evc-chip:not(.secondary) .evc-chip-icon {
     display: flex;
@@ -1249,7 +1282,7 @@ ha-card { overflow: hidden; }
 /* Emfit's measured type scale is 36px/40px value over a 16px label. Reset the
    chip to the card's base font so these ems land on those numbers at HA's 14px
    body, rather than compounding off the smaller chip size. */
-:host(.evc-emfit.evc-large) .evc-chip:not(.reset):not(.secondary) { font-size: 1em; }
+:host(.evc-emfit.evc-large) .evc-chip:not(.reset):not(.view):not(.secondary) { font-size: 1em; }
 :host(.evc-emfit.evc-large) .evc-chip:not(.secondary) .evc-chip-val {
     font-size: 2.57em;
     line-height: 1.11;
@@ -1274,6 +1307,17 @@ ha-card { overflow: hidden; }
     opacity: 1;
     box-shadow: 0 0 6px var(--evc-accent, var(--primary-color, #03a9f4));
 }
+/* View presets (presence period / 10 min / 1 h): muted until chosen. */
+.evc-views { display: flex; gap: 4px; }
+.evc-chip.view {
+    color: var(--evc-text-muted, var(--secondary-text-color, #999));
+    opacity: 0.55;
+}
+.evc-chip.view.active {
+    color: var(--evc-accent, var(--primary-color, #03a9f4));
+    opacity: 1;
+}
+.evc-chip.view ha-icon { --mdc-icon-size: 1.25em; display: flex; }
 .evc-chart-wrap {
     position: relative;
     height: 260px;
@@ -1325,6 +1369,8 @@ class EmfitVitalsCard extends HTMLElement {
         super();
         this.attachShadow({ mode: 'open' });
         this._config = { hours: 3, value_size: 'small', theme: 'ha' };
+        this._view = null;         // active view preset (VIEW_IDS)
+        this._viewEls = null;      // id -> chip
         this._tokens = null;
         this._hass = null;
         this._store = createMiniStore();
@@ -1352,7 +1398,9 @@ class EmfitVitalsCard extends HTMLElement {
         const size = typeof c.value_size === 'string' ? c.value_size.toLowerCase() : '';
         const theme = typeof c.theme === 'string' ? c.theme.toLowerCase() : '';
         const source = typeof c.source === 'string' ? c.source.toLowerCase() : '';
+        const view = typeof c.default_view === 'string' ? c.default_view.toLowerCase() : '';
         const prevSource = this._config?.source;
+        const prevView = this._config?.default_view;
         this._config = {
             entry_id: typeof c.entry_id === 'string' && c.entry_id ? c.entry_id : null,
             hours: Number.isFinite(hours) && hours > 0 ? hours : 3,
@@ -1360,7 +1408,13 @@ class EmfitVitalsCard extends HTMLElement {
             value_size: size === 'large' ? 'large' : 'small',
             theme: theme === 'emfit' ? 'emfit' : 'ha',
             source: source === 'cloud' || source === 'local' ? source : 'auto',
+            default_view: VIEW_IDS.includes(view) ? view : 'period',
         };
+        // The chosen view lives for this card instance; a changed default
+        // (editor) applies at once, an unchanged one leaves the user's pick.
+        if (!this._view || prevView !== this._config.default_view) {
+            this._setView(this._config.default_view);
+        }
         if (this._config.entry_id) this._entryId = this._config.entry_id;
         if (prevSource && prevSource !== this._config.source) {
             // Different data: start over rather than mix the two in one store.
@@ -1483,10 +1537,11 @@ class EmfitVitalsCard extends HTMLElement {
                 : (secondary ? this._legendEl : this._readoutsEl);
             if (chip.parentElement !== target) target.appendChild(chip);
         }
-        // Appended last so it trails the secondary chips in the legend strip.
-        if (this._resetChipEl) {
-            const target = large ? this._legendEl : this._chipsEl;
-            if (this._resetChipEl.parentElement !== target) target.appendChild(this._resetChipEl);
+        // Appended last so they trail the secondary chips in the legend strip:
+        // view presets, then reset.
+        const target = large ? this._legendEl : this._chipsEl;
+        for (const el of [this._viewsEl, this._resetChipEl]) {
+            if (el && el.parentElement !== target) target.appendChild(el);
         }
     }
 
@@ -1577,13 +1632,41 @@ class EmfitVitalsCard extends HTMLElement {
         // Colours and wording come from the active theme, not from TRACKS.
         this._applyChipTheme();
 
+        // View presets: which window follow mode frames. Clicking one also
+        // leaves any pan/zoom and re-follows.
+        this._viewsEl = document.createElement('span');
+        this._viewsEl.className = 'evc-views';
+        this._viewEls = {};
+        for (const v of VIEWS) {
+            const chip = document.createElement('span');
+            chip.className = 'evc-chip view';
+            chip.title = v.title;
+            chip.setAttribute('aria-label', v.title);
+            // Text when ha-icon isn't there (the dev harnesses run outside HA).
+            if (v.icon && customElements.get('ha-icon')) {
+                const ic = document.createElement('ha-icon');
+                ic.setAttribute('icon', v.icon);
+                chip.appendChild(ic);
+            } else {
+                chip.textContent = v.label;
+            }
+            chip.addEventListener('click', () => {
+                this._setView(v.id);
+                if (this._chart) this._chart.resetZoom();
+            });
+            this._viewEls[v.id] = chip;
+            this._viewsEl.appendChild(chip);
+        }
+        this._chipsEl.appendChild(this._viewsEl);
+        this._setView(this._view || this._config.default_view || 'period');
+
         // Reset-view chip: dormant while following live; lights up the moment
-        // a pan/zoom leaves follow mode. Click = snap back to the default
-        // follow-latest window (same as double-click on the chart).
+        // a pan/zoom leaves follow mode. Click = snap back to the chosen view
+        // preset, following live (same as double-click on the chart).
         const reset = document.createElement('span');
         reset.className = 'evc-chip reset';
         reset.textContent = '⟲ Live';
-        reset.title = 'Return to the live view (follow latest)';
+        reset.title = 'Return to the live view (the selected window, following new readings)';
         reset.addEventListener('click', () => {
             if (this._chart) this._chart.resetZoom();
         });
@@ -1654,6 +1737,41 @@ class EmfitVitalsCard extends HTMLElement {
         return ms;
     }
 
+    _setView(id) {
+        this._view = VIEW_IDS.includes(id) ? id : 'period';
+        if (!this._viewEls) return;
+        for (const [k, el] of Object.entries(this._viewEls)) {
+            el.classList.toggle('active', k === this._view);
+        }
+    }
+
+    // Follow-mode window for the active view preset (ms; the chart clamps it
+    // to the data it has).
+    //   period: Emfit's current presence period, from its start (the
+    //           integration's presence.fromMs) to the newest reading. With
+    //           nobody in bed: the last in-bed stretch in the buffer; with
+    //           none, the `hours` window. At least PERIOD_MIN_MS wide.
+    //   10m/1h: that much before the newest reading.
+    //   hours:  the card's `hours` setting (the pre-0.7 behaviour).
+    _followRange({ lastMs, sessions }) {
+        const view = this._view || 'period';
+        if (view === '10m') return { min: lastMs - 10 * 60e3, max: lastMs };
+        if (view === '1h') return { min: lastMs - 3600e3, max: lastMs };
+        if (view === 'period') {
+            const p = this._store.getRawData('emfit')?.presence;
+            if (p && p.isPresent && p.fromMs && p.fromMs <= lastMs) {
+                return { min: Math.min(p.fromMs, lastMs - PERIOD_MIN_MS), max: lastMs };
+            }
+            const s = sessions && sessions.length ? sessions[sessions.length - 1] : null;
+            if (s && s.to > s.from) {
+                const pad = Math.max(60e3, (s.to - s.from) * 0.03);
+                const max = s.to + pad;
+                return { min: Math.min(s.from - pad, max - PERIOD_MIN_MS), max };
+            }
+        }
+        return { min: lastMs - this._followSpanMs(), max: lastMs };
+    }
+
     _ensureStarted() {
         this._ensureChart();
         this._ensureSubscribed();
@@ -1681,6 +1799,7 @@ class EmfitVitalsCard extends HTMLElement {
             host: this,
             tokens: this._tokens || resolveTokens(this._config.theme, this, this._isDark()),
             getFollowSpanMs: () => this._followSpanMs(),
+            getFollowRange: (ctx) => this._followRange(ctx),
             onUserZoom: null,
             onFollowChange: (following) => {
                 if (this._resetChipEl) this._resetChipEl.classList.toggle('armed', !following);
@@ -1818,6 +1937,20 @@ const EDITOR_SCHEMA = [
         },
     },
     {
+        name: 'default_view',
+        selector: {
+            select: {
+                mode: 'dropdown',
+                options: [
+                    { value: 'period', label: 'Presence period (the current stretch in bed)' },
+                    { value: '10m', label: 'Last 10 minutes' },
+                    { value: '1h', label: 'Last hour' },
+                    { value: 'hours', label: 'History window (the hours setting)' },
+                ],
+            },
+        },
+    },
+    {
         name: 'value_size',
         selector: {
             select: {
@@ -1860,6 +1993,7 @@ const EDITOR_SCHEMA = [
 const EDITOR_LABELS = {
     title: 'Title',
     hours: 'History window',
+    default_view: 'Default view',
     value_size: 'Live value size',
     theme: 'Theme',
     source: 'Data source',
@@ -1867,12 +2001,13 @@ const EDITOR_LABELS = {
 };
 
 const EDITOR_HELPERS = {
-    hours: "Capped by the integration's history buffer (set in the integration options).",
+    hours: "Capped by the integration's history buffer (set in the integration options). Also the presence-period view's fallback when the buffer has no time in bed.",
+    default_view: 'What the chart shows when it opens. The chips beside the chart switch views at any time.',
     source: 'Only matters when the integration uses both the cloud and local push. Automatic shows the cloud\'s denser history and fills its gaps with local readings.',
     entry_id: 'Leave blank unless the account has more than one Emfit device.',
 };
 
-const EDITOR_DEFAULTS = { hours: 3, value_size: 'small', theme: 'ha', source: 'auto' };
+const EDITOR_DEFAULTS = { hours: 3, default_view: 'period', value_size: 'small', theme: 'ha', source: 'auto' };
 
 class EmfitVitalsCardEditor extends HTMLElement {
     constructor() {

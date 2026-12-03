@@ -1,6 +1,6 @@
 # Emfit QS for Home Assistant (integration + vitals card)
 
-**Status: unofficial community integration (v0.6.0: live vitals, local push,
+**Status: unofficial community integration (v0.7.0: live vitals, local push,
 cloud sleep reports), published with Emfit's agreement. Not made or supported by
 Emfit.** It has run daily on one household's Home Assistant since July 2026.
 
@@ -96,7 +96,8 @@ dialog at all, since HA won't rewrite a file it didn't author.
 | --- | --- | --- |
 | `entry_id` | first entry | which Emfit config entry to read, if several |
 | `source` | `auto` | with both feeds: `auto` = cloud history with local fill (see *Local push*); `cloud` or `local` = that feed only |
-| `hours` | `3` | width of the follow-latest window (capped by the integration's buffer) |
+| `hours` | `3` | width of the follow-latest window (capped by the integration's buffer); also the presence-period view's fallback when the buffer has no time in bed |
+| `default_view` | `period` | what the chart frames when it opens; chips beside the chart switch it at any time. `period` = Emfit's current presence period, from when this stretch in bed began (with the bed empty: the last stretch in the buffer); `10m` / `1h` = that much before the newest reading; `hours` = the `hours` window. All of them follow new readings until you pan or zoom (⟲ Live returns) |
 | `title` | none | header text |
 | `value_size` | `small` | `small` = live value inline on each legend chip, all in the header; `large` = value stacked over its label as a readout tile for wall tablets read at a distance, with the tiles on their own row and the secondary chips + reset moved to a legend strip under the chart (Emfit's arrangement, and it keeps a wide readout row from pushing the reset chip onto a second line) |
 | `theme` | `ha` | `ha` = take colours and type from the dashboard's own theme, so the card blends in; `emfit` = Emfit's qs2 palette, terminology and readout tiles (see `docs/visual-language.md`), following HA's light/dark |

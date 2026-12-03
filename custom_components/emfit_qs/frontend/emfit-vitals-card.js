@@ -2071,7 +2071,7 @@ customElements.define('emfit-vitals-card', EmfitVitalsCard);
 window.customCards = window.customCards || [];
 window.customCards.push({
     type: 'emfit-vitals-card',
-    name: 'Emfit Vitals Card',
+    name: 'EMFIT QS Vitals Card (Community)',
     description: 'Emfit QS vitals (HR/RR/MV/HRV) time-series with presence shading, pan/zoom, and live updates via the emfit_qs integration.',
 });
 

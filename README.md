@@ -1,8 +1,10 @@
-# Emfit QS for Home Assistant (integration + vitals card)
+# EMFIT QS – Community Integration for Home Assistant
 
-**Status: unofficial community integration (v0.7.0: live vitals, local push,
-cloud sleep reports), published with Emfit's agreement. Not made or supported by
-Emfit.** It has run daily on one household's Home Assistant since July 2026.
+**Status: independently developed and community-maintained (v0.7.0: live
+vitals, local push, cloud sleep reports). The EMFIT name and logo are used with
+permission from Emfit Ltd; the integration is not developed, maintained or
+supported by Emfit.** It has run daily on one household's Home Assistant since
+July 2026. See [Project Status and Disclaimer](#project-status-and-disclaimer).
 
 > ⚠ **Not a medical device, and not an alarm.** It shows what the Emfit cloud
 > and/or the controller report, up to about a minute late, and goes quiet when
@@ -166,8 +168,55 @@ privacy, archive location, restart behavior and an automation example.
   in a browser. Local push uses the controller's own REST API setting.
 - Credentials live in the HA config entry (server side), never in the browser.
 
+## Project Status and Disclaimer
+
+<!-- Wording supplied by Emfit Ltd (2026-12-03). Keep it verbatim: change it only with Emfit's agreement. -->
+
+This is an independently developed and community-maintained integration for EMFIT devices and Home Assistant.
+
+For the purposes of this disclaimer, "EMFIT" refers collectively and individually to Emfit Ltd (Finland) and Emfit Corp. (USA).
+
+The EMFIT name and logo are used with permission from Emfit Ltd. This permission does not imply that the integration is developed, maintained, certified or officially supported by either EMFIT company.
+
+EMFIT does not guarantee the integration's functionality, accuracy, availability, security or continued compatibility with EMFIT products, firmware, APIs or Home Assistant.
+
+### Intended Use
+
+This integration is intended for private, personal and non-commercial use in residential environments, including general wellness, informational purposes and non-safety-critical home automation.
+
+It is not designed or validated for professional care, healthcare, institutional use or commercial service provision.
+
+Businesses and organisations interested in integrating EMFIT technology into their products, systems or services should contact EMFIT directly to discuss appropriate commercial integration solutions and agreements.
+
+The integration must not be relied upon for medical monitoring, emergency notifications or safety-critical applications.
+
+Any notifications or automations generated through this integration must remain supplementary to appropriate independent monitoring and alarm arrangements.
+
+### Support and Maintenance
+
+Questions, bug reports and feature requests concerning the integration should be directed to the community project through its GitHub repository.
+
+Neither Emfit Ltd nor Emfit Corp. assumes responsibility for the development, maintenance or technical support of this integration.
+
+### Limitation of Liability
+
+To the fullest extent permitted by applicable law, neither Emfit Ltd nor Emfit Corp. shall be liable for any loss, damage or injury arising from the use of, inability to use, malfunction of, or reliance upon this integration.
+
+Nothing in this disclaimer limits any statutory consumer rights or liability that cannot lawfully be excluded.
+
+### Trademark and Branding
+
+Permission to use the EMFIT name and logo is limited to this specific community project. It does not extend to commercial products, services, distributions or derivative projects. Any such use of EMFIT branding requires separate prior written permission from Emfit Ltd.
+
+This branding permission does not modify the rights granted under the applicable software licence.
+
 ## License
 
 MIT — see [LICENSE](LICENSE). The bundled uPlot is also MIT
-(`custom_components/emfit_qs/frontend/LICENSE-uPlot.txt`). "Emfit" and "QS" are Emfit Ltd's
-names, used here only to say what this integration talks to.
+(`custom_components/emfit_qs/frontend/LICENSE-uPlot.txt`).
+
+**Forking:** the MIT licence lets you reuse and modify the code freely. The
+EMFIT name and logo do not come with it: a fork or derivative project must
+remove them (the `brand/` folder, the names in `manifest.json`, `hacs.json`
+and this README) unless Emfit Ltd gives you its own written permission. See
+*Trademark and Branding* above.

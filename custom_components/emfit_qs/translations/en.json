@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "Emfit QS",
+        "title": "EMFIT QS Community",
         "description": "Where should Home Assistant get the data? Local push needs the controller's REST API setting. The cloud adds HRV and fills the history after a Home Assistant restart.",
         "menu_options": {
           "cloud": "Emfit cloud",

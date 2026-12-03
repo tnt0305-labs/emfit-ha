@@ -23,5 +23,4 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # No icon in home-assistant/brands yet (waits on Emfit's branding call).
-          ignore: brands
+          # Brand images ship in custom_components/emfit_qs/brand/ (HA 2026.3+), so no ignores.

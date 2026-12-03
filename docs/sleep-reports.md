@@ -60,6 +60,39 @@ The action downloads `presence/{cloud_device_id}/latest` and publishes
 new sensor values **only after a successful validated archive write**.
 If a fetch fails, the previously captured report remains available.
 
+## Import your history
+
+So your trend graphs don't start empty, the integration can fetch your past
+sleep reports once, in the background. With Emfit's permission.
+
+- **At setup**, *Import my past sleep reports* is ticked, with **30 days**.
+  Untick it to skip, or change the days.
+- **Any time later**, run the action **Emfit QS: Import sleep history**
+  (`emfit_qs.import_sleep_history`) with `days` (1–3650) to go further back.
+  Reports you already have are never fetched again, so re-running is cheap.
+- **Progress** shows on the diagnostic sensor *Sleep history import*
+  (state: Importing / Done / Paused / Stopped; attributes: how many, and a
+  message). A notification says when it's finished.
+- The imported values are added to Home Assistant's **long-term
+  statistics**, so history graphs show them. On a brand-new install, Home
+  Assistant first needs about an hour to start statistics for the new
+  sensors; the import waits for that and adds them then.
+
+How it treats Emfit's servers (and your network):
+
+- One request at a time, about 5–7 seconds apart. A month takes a few
+  minutes; a year about an hour.
+- It identifies itself honestly (`emfit-qs-homeassistant/<version>`).
+- If Emfit says to slow down (HTTP 429) or has trouble (5xx), it waits
+  (honouring `Retry-After`), then pauses after repeated failures. A paused
+  import resumes after the next restart, or when you run the action again.
+  A rejected login stops it immediately.
+- With a retention period set, it never imports further back than that,
+  so nothing is downloaded only to be deleted again.
+
+Each imported report is dated at the period's **end**, so "latest" stays
+the latest and retention treats old nights as old.
+
 ## Privacy and storage
 
 Complete response JSON (including time-series data) stays on the local
@@ -70,7 +103,9 @@ Home Assistant filesystem under:
 This folder is *not* published through `/local`. Report file and
 subdirectory permissions are restricted. Each distinct response is stored
 under a SHA-256 content hash and is not overwritten; later recalculations
-receive another filename.
+receive another filename. Files are gzip-compressed (`.json.gz`, about
+60 KB per night; plain `.json` files from earlier versions are compressed
+once at startup).
 
 **Retention.** By default every capture is kept forever. To limit the
 archive, set *Keep archived cloud sleep reports for (days)* in the
@@ -82,6 +117,12 @@ named like archive captures are removed: symlinks, other files and folders
 in the archive are left alone. Note that this folder lives under `/config`,
 so Home Assistant backups include it.
 
+**One-off cleanup.** The action **Emfit QS: Purge old sleep reports**
+(`emfit_qs.purge_sleep_reports`, `older_than_days`) deletes older captures
+now, by the same rules (the newest is always kept). Neither retention nor
+purge touches Home Assistant's long-term statistics, so your trend graphs
+keep their history.
+
 Only bounded, known scalar fields and report timestamps are exposed
 as sensor states/attributes. No account credentials, device IDs, personal
 sleep reports or API tokens are included in this repository.
@@ -91,18 +132,16 @@ not on-device sleep-state estimates. The local REST push remains untouched.
 
 ## Notes for maintainers
 
-- Files: `sleep_report.py` (validation/archive), `report_state.py`
-  (in-memory state and startup restore), `services.py` (manual action),
-  `sensor.py` (41 report sensors).
-- History (developer tools, not part of the integration yet): Emfit's
-  `presence/{device}/{period_id}` returns any past period, and every report
-  carries `navigation_data`, the index of all periods. Two scripts in `dev/`
-  load past periods into the archive (`backfill_sleep_reports.py`) and then
-  into HA's long-term statistics (`import_report_statistics.py`), so trend
-  charts start with the user's history. Long-time Emfit owners will want
-  this; new owners won't need it. Whether it ships, and how (automatic, a
-  button, request rate), waits on Emfit's view.
+- Files: `sleep_report.py` (validation/archive, pure Python and unit
+  tested), `report_state.py` (in-memory state and startup restore),
+  `history.py` (the background import and statistics), `services.py`
+  (actions), `sensor.py` (41 report sensors + the import's progress sensor).
+- History: Emfit's `presence/{device}/{period_id}` returns any past period,
+  and every report carries `navigation_data`, the index of all periods.
+  Emfit agreed to an optional one-time import (2026-12-03). The two scripts
+  in `dev/` were the prototype and remain for manual use.
 - Changing the cloud report schema should be reviewed against actual Emfit
   responses; unknown fields are archived but are not automatically exposed.
-- The archive is opt-in in the sense that data is only fetched after the
-  user invokes the action or schedules it explicitly.
+- Data is only fetched when the user asks: the latest report through the
+  action (or their own automation), history through the setup checkbox or
+  the import action.

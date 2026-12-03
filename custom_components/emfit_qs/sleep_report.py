@@ -7,7 +7,9 @@ or updated by Emfit later; changed versions are retained separately.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
+import io
 import json
 import math
 import os
@@ -255,6 +257,24 @@ def _ensure_directory(path: Path, *, private: bool) -> None:
         os.chmod(path, 0o700, follow_symlinks=False)
 
 
+def read_envelope(path: Path) -> Any:
+    """Read one archive file (.json or .json.gz) without following a symlink.
+
+    The size limit applies to the DECOMPRESSED content, so a small hostile
+    .gz cannot expand without bound. Raises ValueError/OSError on bad input.
+    """
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "rb") as raw:
+        if path.name.endswith(".gz"):
+            with gzip.GzipFile(fileobj=raw, mode="rb") as unzipped:
+                data = unzipped.read(MAX_ARCHIVE_BYTES + 1)
+        else:
+            data = raw.read(MAX_ARCHIVE_BYTES + 1)
+    if len(data) > MAX_ARCHIVE_BYTES:
+        raise ValueError("report archive exceeds the size limit")
+    return json.loads(data.decode("utf-8"))
+
+
 def _verify_existing(path: Path, expected_hash: str) -> bool:
     """Verify an identical capture and never follow a symlink."""
     try:
@@ -265,11 +285,9 @@ def _verify_existing(path: Path, expected_hash: str) -> bool:
         raise ReportValidationError("Archive report path is not a regular file")
     if info.st_size > MAX_ARCHIVE_BYTES:
         raise ReportValidationError("Existing report archive exceeds the size limit")
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     try:
-        with os.fdopen(fd, "r", encoding="utf-8") as handle:
-            envelope = json.load(handle)
-    except (json.JSONDecodeError, UnicodeError) as err:
+        envelope = read_envelope(path)
+    except (ValueError, OSError, EOFError, UnicodeError) as err:
         raise ReportValidationError(
             "Existing report archive is invalid; it was not overwritten"
         ) from err
@@ -287,7 +305,9 @@ def _verify_existing(path: Path, expected_hash: str) -> bool:
     return True
 
 
-_ARCHIVE_FILE = re.compile(r"report_[0-9a-f]{64}\.json\Z")
+# New captures are gzip-compressed (about 4x smaller); plain .json files from
+# earlier versions stay valid and are compressed once at startup.
+_ARCHIVE_FILE = re.compile(r"report_([0-9a-f]{64})\.json(\.gz)?\Z")
 
 
 def prune_reports(device_root: Path, keep: Path, retention_days: int, now: float) -> int:
@@ -322,13 +342,19 @@ def prune_reports(device_root: Path, keep: Path, retention_days: int, now: float
 
 def write_report(
     config_dir: str, payload: Any, device_id: str, fetched_at_utc: str,
-    retention_days: int = 0,
+    retention_days: int = 0, *, endpoint: str | None = None,
+    mtime: float | None = None,
 ) -> dict[str, Any]:
     """Save complete cloud response once per content hash, privately.
 
     This synchronous function must run in the HA executor. Changed versions
     of a period receive a different content hash and a separate archive.
     With retention_days > 0, older captures are pruned after the save.
+
+    `endpoint` is the API path the payload came from (default: the latest
+    period). `mtime`, for a past period fetched later, dates the file at the
+    period's end, so restart-restore (newest file wins) and retention treat it
+    by when it happened, not by when it was downloaded.
     """
     summary = prepare_report(payload, device_id, fetched_at_utc)
     data_json = _canonical_json(payload)
@@ -345,43 +371,28 @@ def write_report(
     _ensure_directory(archive_root, private=True)
     device_root = archive_root / summary["cloud_device_id"]
     _ensure_directory(device_root, private=True)
-    target = device_root / f"report_{digest}.json"
-    if _verify_existing(target, digest):
+    target = device_root / f"report_{digest}.json.gz"
+    legacy = device_root / f"report_{digest}.json"
+    if _verify_existing(legacy, digest):
+        target, result = legacy, "already_saved"
+    elif _verify_existing(target, digest):
         result = "already_saved"
     else:
+        path = endpoint or f"presence/{summary['cloud_device_id']}/latest"
         envelope = {
             "schema_version": 1,
             "source": {
-                "endpoint": (
-                    "https://qs-api.emfit.com/api/v1/presence/"
-                    f"{summary['cloud_device_id']}/latest"
-                ),
+                "endpoint": f"https://qs-api.emfit.com/api/v1/{path}",
                 "device_id": summary["cloud_device_id"],
                 "fetched_at_utc": summary["fetched_at_utc"],
+                "period_id": summary["period_id"],
             },
             "payload_sha256": digest,
             "response": payload,
         }
-        archive_json = _canonical_json(envelope) + "\n"
-        fd, temporary = tempfile.mkstemp(
-            prefix=".report-", suffix=".tmp", dir=device_root
-        )
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-                os.fchmod(handle.fileno(), 0o600)
-                handle.write(archive_json)
-                handle.flush()
-                os.fsync(handle.fileno())
-            if _verify_existing(target, digest):
-                result = "already_saved"
-            else:
-                os.replace(temporary, target)
-                result = "saved"
-        finally:
-            try:
-                os.unlink(temporary)
-            except FileNotFoundError:
-                pass
+        archive_bytes = (_canonical_json(envelope) + "\n").encode("utf-8")
+        _write_private_gz(device_root, target, archive_bytes, digest, mtime)
+        result = "saved"
     pruned = prune_reports(device_root, target, retention_days, time.time())
     return {
         **summary,
@@ -390,3 +401,179 @@ def write_report(
         "payload_sha256": digest,
         "pruned_reports": pruned,
     }
+
+
+def _write_private_gz(
+    device_root: Path, target: Path, data: bytes, digest: str, mtime: float | None
+) -> None:
+    """Atomically write gzip data as a private (0600) file at target."""
+    fd, temporary = tempfile.mkstemp(prefix=".report-", suffix=".tmp", dir=device_root)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            # mtime=0 in the gzip header: identical content -> identical bytes.
+            with gzip.GzipFile(fileobj=handle, mode="wb", mtime=0) as zipped:
+                zipped.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if mtime is not None:
+            os.utime(temporary, (mtime, mtime))
+        if not _verify_existing(target, digest):
+            os.replace(temporary, target)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
+def compress_legacy_archives(config_dir: str, device_id: str) -> int:
+    """Rewrite earlier plain .json captures as .json.gz; return how many.
+
+    Each file is re-verified (content hash) before and after; the original is
+    removed only once its compressed copy verifies. File times are kept, so
+    restore order and retention are unchanged. Symlinks are never followed.
+    """
+    device = validate_device_id(device_id)
+    device_root = Path(config_dir) / ARCHIVE_DIRECTORY / device
+    try:
+        info = device_root.lstat()
+    except FileNotFoundError:
+        return 0
+    if not stat.S_ISDIR(info.st_mode):
+        raise ReportValidationError("Archive path contains a symlink or non-directory")
+    done = 0
+    with os.scandir(device_root) as entries:
+        legacy = [e for e in entries if e.name.endswith(".json")
+                  and _ARCHIVE_FILE.fullmatch(e.name)
+                  and e.is_file(follow_symlinks=False)]
+    for entry in legacy:
+        digest = _ARCHIVE_FILE.fullmatch(entry.name).group(1)
+        source = Path(entry.path)
+        try:
+            if not _verify_existing(source, digest):
+                continue
+            st = source.lstat()
+            raw = source.read_bytes() if not source.is_symlink() else b""
+            target = device_root / f"report_{digest}.json.gz"
+            _write_private_gz(device_root, target, raw, digest, st.st_mtime)
+            if _verify_existing(target, digest):
+                os.unlink(source)
+                done += 1
+        except (ReportValidationError, OSError):
+            continue
+    return done
+
+
+def purge_reports(config_dir: str, device_id: str, older_than_days: int) -> int:
+    """Delete archived captures older than N days; the newest always stays.
+
+    Same rules as the automatic retention (file time = the period's end for
+    imported history; symlinks and foreign files are never touched).
+    """
+    device = validate_device_id(device_id)
+    if older_than_days <= 0:
+        raise ReportValidationError("older_than_days must be at least 1")
+    device_root = Path(config_dir) / ARCHIVE_DIRECTORY / device
+    try:
+        info = device_root.lstat()
+    except FileNotFoundError:
+        return 0
+    if not stat.S_ISDIR(info.st_mode):
+        raise ReportValidationError("Archive path contains a symlink or non-directory")
+    newest: tuple[float, Path] | None = None
+    with os.scandir(device_root) as entries:
+        for entry in entries:
+            if _ARCHIVE_FILE.fullmatch(entry.name) and entry.is_file(follow_symlinks=False):
+                mtime = entry.stat(follow_symlinks=False).st_mtime
+                if newest is None or mtime > newest[0]:
+                    newest = (mtime, Path(entry.path))
+    if newest is None:
+        return 0
+    return prune_reports(device_root, newest[1], older_than_days, time.time())
+
+
+def select_history_periods(
+    index: Any, latest_id: Any, archived_ids: set[str], now: float, days: int
+) -> list[dict[str, Any]]:
+    """Past periods to fetch: ended in the last `days` days, not yet archived.
+
+    `index` is the latest report's navigation_data (entries with "id" and
+    "to", an epoch-seconds end time). Newest first, so an interrupted import
+    has already filled the most useful (recent) history.
+    """
+    if not isinstance(index, list) or days <= 0:
+        return []
+    cutoff = now - days * 86400
+    picked = []
+    for entry in index:
+        if not isinstance(entry, dict):
+            continue
+        pid, end = entry.get("id"), entry.get("to")
+        if not _safe_identity(pid) or pid is None or not _is_number(end):
+            continue
+        if end < cutoff or pid == latest_id or str(pid) in archived_ids:
+            continue
+        picked.append({"id": pid, "to": end})
+    picked.sort(key=lambda e: e["to"], reverse=True)
+    return picked
+
+
+def archived_period_ids(config_dir: str, device_id: str) -> set[str]:
+    """Period ids already in the archive (any version of each period)."""
+    device = validate_device_id(device_id)
+    device_root = Path(config_dir) / ARCHIVE_DIRECTORY / device
+    ids: set[str] = set()
+    try:
+        entries = list(os.scandir(device_root))
+    except FileNotFoundError:
+        return ids
+    for entry in entries:
+        if not _ARCHIVE_FILE.fullmatch(entry.name) or not entry.is_file(follow_symlinks=False):
+            continue
+        try:
+            envelope = read_envelope(Path(entry.path))
+        except (ValueError, OSError, EOFError, UnicodeError):
+            continue
+        source = envelope.get("source") if isinstance(envelope, dict) else None
+        pid = source.get("period_id") if isinstance(source, dict) else None
+        if pid is None and isinstance(envelope, dict) and isinstance(envelope.get("response"), dict):
+            pid = envelope["response"].get("id")
+        if pid is not None:
+            ids.add(str(pid))
+    return ids
+
+
+def archived_period_values(config_dir: str, device_id: str) -> list[tuple[float, dict[str, Any]]]:
+    """(period end epoch-s, numeric fields) for every archived period.
+
+    One entry per period id: the newest capture of that period wins. Only
+    the allowlisted numeric fields are returned, copied as Emfit sent them.
+    """
+    device = validate_device_id(device_id)
+    device_root = Path(config_dir) / ARCHIVE_DIRECTORY / device
+    best: dict[str, tuple[float, float, dict[str, Any]]] = {}
+    try:
+        entries = list(os.scandir(device_root))
+    except FileNotFoundError:
+        return []
+    for entry in entries:
+        if not _ARCHIVE_FILE.fullmatch(entry.name) or not entry.is_file(follow_symlinks=False):
+            continue
+        try:
+            envelope = read_envelope(Path(entry.path))
+            mtime = entry.stat(follow_symlinks=False).st_mtime
+        except (ValueError, OSError, EOFError, UnicodeError):
+            continue
+        payload = envelope.get("response") if isinstance(envelope, dict) else None
+        if not isinstance(payload, dict):
+            continue
+        end = payload.get("time_end")
+        pid = payload.get("id")
+        if not _is_number(end) or pid is None:
+            continue
+        values = {k: payload[k] for k in _NUMERIC_FIELDS if _is_number(payload.get(k))}
+        key = str(pid)
+        if key not in best or mtime > best[key][1]:
+            best[key] = (float(end), mtime, values)
+    return sorted((end, values) for end, _m, values in best.values())

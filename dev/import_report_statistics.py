@@ -74,9 +74,13 @@ first = db.execute(f"select min(start_ts) from statistics where metadata_id in "
                    f"({','.join('?' * len(meta))})", [m["id"] for m in meta.values()]).fetchone()[0]
 cutoff = dt.datetime.fromtimestamp(first, dt.UTC) if first else dt.datetime.now(dt.UTC)
 
+import gzip  # noqa: E402
+
 periods = []
-for f in glob.glob(os.path.join(cfg, "emfit_qs_reports", args.device, "report_*.json")):
-    p = json.load(open(f, encoding="utf-8"))["response"]
+for f in glob.glob(os.path.join(cfg, "emfit_qs_reports", args.device, "report_*.json*")):
+    opener = gzip.open if f.endswith(".gz") else open
+    with opener(f, "rt", encoding="utf-8") as fh:
+        p = json.load(fh)["response"]
     end = p.get("time_end")
     if not isinstance(end, (int, float)):
         continue

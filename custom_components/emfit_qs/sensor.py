@@ -9,18 +9,22 @@ import logging
 from typing import Any
 
 from homeassistant.components.sensor import (
+    SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.device_registry import DeviceInfo
 
 from .const import DOMAIN
 from .coordinator import EmfitQsCoordinator
 from .entity import EmfitEntity
+from .history import get_history, history_signal
 from .report_state import (
     EVENT_REPORT_UPDATED,
     get_report,
@@ -177,7 +181,56 @@ async def async_setup_entry(
         if last_report is not None:
             publish_report(hass, entry.entry_id, last_report)
         entities.extend(EmfitReportSensor(c, d) for d in REPORT_SENSORS)
+        entities.append(EmfitHistorySensor(c))
     async_add_entities(entities)
+
+
+class EmfitHistorySensor(SensorEntity):
+    """Progress of the one-time sleep history import (diagnostic)."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "history_import"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["never", "running", "paused", "stopped", "done"]
+    _attr_icon = "mdi:cloud-download-outline"
+    _attr_should_poll = False
+
+    def __init__(self, coordinator: EmfitQsCoordinator) -> None:
+        self._entry_id = coordinator.entry.entry_id
+        self._attr_unique_id = f"{coordinator.device_id}_history_import"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, coordinator.device_id)},
+            name=f"Emfit QS {coordinator.device_id}",
+            manufacturer="Emfit",
+            model="QS",
+        )
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, history_signal(self._entry_id), self.async_write_ha_state
+            )
+        )
+
+    @property
+    def _state(self) -> dict[str, Any]:
+        job = get_history(self.hass, self._entry_id)
+        return job.state if job else {}
+
+    @property
+    def native_value(self) -> str | None:
+        status = self._state.get("status")
+        return status if status in self._attr_options else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        s = self._state
+        return {k: s.get(k) for k in (
+            "days", "total", "done", "saved", "skipped", "failed",
+            "statistics", "message", "updated",
+        ) if k in s}
 
 
 class EmfitSensor(EmfitEntity, SensorEntity):

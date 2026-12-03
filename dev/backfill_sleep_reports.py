@@ -1,7 +1,7 @@
 """Backfill past Emfit cloud sleep periods into the emfit_qs report archive.
 
-Developer tool, not part of the integration (yet): whether and how a history
-import ships (automatic, a button, rate) waits on Emfit's view. First used
+Developer tool: the prototype of the built-in history import (history.py,
+emfit_qs.import_sleep_history); kept for manual use. First used
 2026-12-02 to load one month for one mat.
 
 Run INSIDE the Home Assistant container (it uses the integration's own
@@ -70,10 +70,11 @@ def summary(p):
 
 now_iso = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-files = glob.glob(os.path.join(args.config, sr.ARCHIVE_DIRECTORY, device, "report_*.json"))
+files = glob.glob(os.path.join(args.config, sr.ARCHIVE_DIRECTORY, device, "report_*.json*"))
 if not files:
     raise SystemExit("no archived report yet: run emfit_qs.fetch_sleep_report once first")
-newest = json.load(open(max(files, key=os.path.getmtime), encoding="utf-8"))["response"]
+from pathlib import Path  # noqa: E402
+newest = sr.read_envelope(Path(max(files, key=os.path.getmtime)))["response"]
 latest_id, index = newest["id"], newest["navigation_data"]
 
 token = http(f"{BASE}/login", {"username": os.environ["EMFIT_USER"],
@@ -101,9 +102,8 @@ for i, e in enumerate(todo):
         p = http(f"{BASE}/presence/{device}/{e['id']}", token=token)
         if p.get("id") != e["id"]:
             raise ValueError("response id does not match the requested period")
-        r = sr.write_report(args.config, p, device, now_iso())
-        if r["result"] == "saved":
-            os.utime(r["saved_file"], (e["to"], e["to"]), follow_symlinks=False)
+        r = sr.write_report(args.config, p, device, now_iso(),
+                            endpoint=f"presence/{device}/{e['id']}", mtime=float(e["to"]))
         counts[r["result"]] = counts.get(r["result"], 0) + 1
         print(f"{i + 1:>4}/{len(todo)} {e['id'][:8]} {r['result']:<13} {summary(p)}", flush=True)
     except Exception as err:  # noqa: BLE001 - keep going; the summary reports failures

@@ -13,6 +13,7 @@ import asyncio
 import base64
 import json
 import logging
+from pathlib import Path
 import time
 from typing import Any
 
@@ -24,7 +25,15 @@ _LOGGER = logging.getLogger(__name__)
 
 # Identify ourselves honestly: an explicit product user agent, so Emfit can
 # tell this integration's traffic apart.
-_USER_AGENT = "emfit-qs-homeassistant/0.7.0 (unofficial community integration)"
+def _version() -> str:
+    try:
+        manifest = Path(__file__).with_name("manifest.json").read_text(encoding="utf-8")
+        return str(json.loads(manifest).get("version", "0"))
+    except (OSError, ValueError):
+        return "0"
+
+
+_USER_AGENT = f"emfit-qs-homeassistant/{_version()} (unofficial community integration)"
 _HEADERS = {"User-Agent": _USER_AGENT, "Accept": "application/json"}
 
 
@@ -33,11 +42,23 @@ class EmfitAuthError(Exception):
 
 
 class EmfitApiError(Exception):
-    """Transport or unexpected-response failure. status = HTTP status, if any."""
+    """Transport or unexpected-response failure. status = HTTP status, if any;
+    retry_after = the server's Retry-After in seconds, if it sent one."""
 
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(
+        self, message: str, status: int | None = None, retry_after: float | None = None
+    ) -> None:
         super().__init__(message)
         self.status = status
+        self.retry_after = retry_after
+
+
+def _retry_after(resp: aiohttp.ClientResponse) -> float | None:
+    value = resp.headers.get("Retry-After")
+    try:
+        return max(0.0, float(value)) if value is not None else None
+    except ValueError:
+        return None  # an HTTP-date; the caller's own backoff applies
 
 
 def _jwt_exp(token: str) -> float | None:
@@ -134,6 +155,8 @@ class EmfitCloudClient:
                 self._token = None
                 continue
             if resp.status != 200:
-                raise EmfitApiError(f"GET {path} failed: HTTP {resp.status}", resp.status)
+                raise EmfitApiError(
+                    f"GET {path} failed: HTTP {resp.status}", resp.status, _retry_after(resp)
+                )
             return await resp.json(content_type=None)
         raise EmfitApiError(f"GET {path}: unauthorized after re-login")

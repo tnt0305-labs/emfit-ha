@@ -188,8 +188,15 @@ recovery) alongside the existing live sensors, without changing local push
 or the Lovelace card. Home Assistant does **not** calculate new sleep
 stages or scores. The action is manual by default; no schedule is enabled.
 
+At setup, the integration offers to **import your past month** of reports
+once, in the background (ticked by default; go further back any time with
+the *Import sleep history* action). It fetches one report every few seconds,
+never one it already has, and backs off if Emfit asks it to. Reports are
+stored compressed, with a retention option and a purge action.
+
 See [sleep-report documentation](docs/sleep-reports.md) for field provenance,
-privacy, archive location, restart behavior and an automation example.
+the history import, privacy, archive location, restart behavior and an
+automation example.
 
 ## Design tenets
 

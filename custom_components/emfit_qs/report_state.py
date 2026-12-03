@@ -24,13 +24,14 @@ from .sleep_report import (
     MAX_ARCHIVE_BYTES,
     ReportValidationError,
     prepare_report,
+    read_envelope,
     validate_device_id,
 )
 
 _LOGGER = logging.getLogger(__name__)
 REPORTS_KEY = f"{DOMAIN}_sleep_report_snapshots"
 EVENT_REPORT_UPDATED = f"{DOMAIN}_sleep_report_updated"
-_REPORT_FILE = re.compile(r"report_([0-9a-f]{64})\.json\Z")
+_REPORT_FILE = re.compile(r"report_([0-9a-f]{64})\.json(\.gz)?\Z")
 
 
 def get_report(hass: HomeAssistant, entry_id: str) -> dict[str, Any] | None:
@@ -93,9 +94,7 @@ def load_latest_report(config_dir: str, device_id: str) -> dict[str, Any] | None
     candidates.sort(key=lambda item: item[0], reverse=True)
     for _, path in candidates:
         try:
-            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-            with os.fdopen(fd, "r", encoding="utf-8") as handle:
-                envelope = json.load(handle)
+            envelope = read_envelope(path)
             if not isinstance(envelope, dict) or envelope.get("schema_version") != 1:
                 continue
             source = envelope.get("source")
@@ -109,12 +108,12 @@ def load_latest_report(config_dir: str, device_id: str) -> dict[str, Any] | None
                 separators=(",", ":"),
             )
             digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-            if path.name != f"report_{digest}.json":
+            if _REPORT_FILE.fullmatch(path.name).group(1) != digest:
                 continue
             if envelope.get("payload_sha256") != digest:
                 continue
             return prepare_report(payload, device, source.get("fetched_at_utc"))
-        except (OSError, UnicodeError, ValueError, TypeError, OverflowError,
+        except (OSError, EOFError, UnicodeError, ValueError, TypeError, OverflowError,
                 RecursionError, ReportValidationError):
             _LOGGER.warning("Skipping an unreadable Emfit sleep report archive")
     return None

@@ -19,17 +19,21 @@ from homeassistant.loader import async_get_integration
 from .api import EmfitCloudClient
 from .const import (
     CONF_BUFFER_HOURS,
+    CONF_HISTORY_DAYS,
+    CONF_IMPORT_HISTORY,
     CONF_POLL_INTERVAL,
     CONF_SERIAL,
     CONF_STALE_S,
     CONF_TOKEN,
     CONF_WEBHOOK_ID,
     DEFAULT_BUFFER_HOURS,
+    DEFAULT_HISTORY_DAYS,
     DEFAULT_POLL_INTERVAL,
     DEFAULT_STALE_S,
     DOMAIN,
 )
 from .coordinator import EmfitQsCoordinator
+from .history import HISTORY_KEY, EmfitHistoryImport, async_compress_legacy
 from .local import EmfitLocalFeed
 from .report_state import clear_report
 from .services import async_register_sleep_report_service
@@ -132,8 +136,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         else:
             await coordinator.async_config_entry_first_refresh()
 
+    if client:
+        history = EmfitHistoryImport(hass, entry, coordinator)
+        await history.async_load()
+        hass.data.setdefault(HISTORY_KEY, {})[entry.entry_id] = history
+        entry.async_on_unload(history.async_shutdown)
+
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+
+    if client:
+        entry.async_create_background_task(
+            hass, async_compress_legacy(hass, coordinator.device_id),
+            f"{DOMAIN} compress sleep report archives",
+        )
+        if history.state.get("status") == "never" and entry.data.get(CONF_IMPORT_HISTORY):
+            # Ticked at setup: fetch the latest report and the chosen window.
+            history.async_start(int(entry.data.get(CONF_HISTORY_DAYS, DEFAULT_HISTORY_DAYS)))
+        else:
+            history.async_resume_if_needed()
     return True
 
 
@@ -146,4 +167,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if ok:
         clear_report(hass, entry.entry_id)
         hass.data[DOMAIN].pop(entry.entry_id, None)
+        hass.data.get(HISTORY_KEY, {}).pop(entry.entry_id, None)
     return ok

@@ -148,8 +148,8 @@ class SleepReportTests(unittest.TestCase):
             location = Path(first["saved_file"])
             self.assertTrue(location.is_file())
             self.assertEqual(location.stat().st_mode & 0o777, 0o600)
-            with location.open(encoding="utf-8") as file:
-                envelope = json.load(file)
+            self.assertTrue(location.name.endswith(".json.gz"))
+            envelope = report.read_envelope(location)
             self.assertEqual(envelope["response"]["sleep_score"], 73)
             second = report.write_report(root, p, DEVICE, FETCHED_AT)
             self.assertEqual(second["result"], "already_saved")
@@ -203,6 +203,110 @@ class SleepReportTests(unittest.TestCase):
             self.assertEqual(again["result"], "already_saved")
             self.assertEqual(again["pruned_reports"], 0)
             self.assertTrue(saved.is_file())
+
+
+def _legacy_write(root, payload):
+    """Write a capture the way versions <= 0.7 did (plain .json)."""
+    data = report._canonical_json(payload)
+    digest = report.hashlib.sha256(data.encode("utf-8")).hexdigest()
+    folder = Path(root) / report.ARCHIVE_DIRECTORY / DEVICE
+    folder.mkdir(parents=True, exist_ok=True)
+    envelope = {"schema_version": 1, "source": {"device_id": DEVICE,
+                "fetched_at_utc": FETCHED_AT}, "payload_sha256": digest, "response": payload}
+    path = folder / f"report_{digest}.json"
+    path.write_text(report._canonical_json(envelope) + "\n", encoding="utf-8")
+    os.chmod(path, 0o600)
+    return path
+
+
+def _period(pid, end, score=70):
+    return dict(sample_payload(), id=pid, time_end=end, sleep_score=score)
+
+
+class HistoryArchiveTests(unittest.TestCase):
+    def test_gzip_is_smaller_and_deterministic(self):
+        big = dict(sample_payload(), measured_datapoints=[[i, 60, 14, 1] for i in range(5000)])
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            one = Path(report.write_report(a, big, DEVICE, FETCHED_AT)["saved_file"])
+            two = Path(report.write_report(b, big, DEVICE, FETCHED_AT)["saved_file"])
+            self.assertEqual(one.read_bytes(), two.read_bytes())
+            raw = len(report._canonical_json(big).encode("utf-8"))
+            self.assertLess(one.stat().st_size, raw / 3)
+
+    def test_legacy_json_counts_as_saved_and_is_compressed_in_place(self):
+        p = sample_payload()
+        with tempfile.TemporaryDirectory() as root:
+            legacy = _legacy_write(root, p)
+            os.utime(legacy, (1000, 1000))
+            again = report.write_report(root, p, DEVICE, FETCHED_AT)
+            self.assertEqual(again["result"], "already_saved")
+            self.assertEqual(Path(again["saved_file"]), legacy)
+            self.assertEqual(report.compress_legacy_archives(root, DEVICE), 1)
+            self.assertFalse(legacy.exists())
+            gz = legacy.with_name(legacy.name + ".gz")
+            self.assertEqual(gz.stat().st_mtime, 1000)  # restore order kept
+            self.assertEqual(gz.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(report.read_envelope(gz)["response"]["sleep_score"], 73)
+            self.assertEqual(report.compress_legacy_archives(root, DEVICE), 0)
+
+    def test_mtime_dates_a_past_period_at_its_end(self):
+        with tempfile.TemporaryDirectory() as root:
+            r = report.write_report(root, _period("p1", 5000), DEVICE, FETCHED_AT,
+                                    endpoint=f"presence/{DEVICE}/p1", mtime=5000.0)
+            path = Path(r["saved_file"])
+            self.assertEqual(path.stat().st_mtime, 5000.0)
+            env = report.read_envelope(path)
+            self.assertTrue(env["source"]["endpoint"].endswith(f"presence/{DEVICE}/p1"))
+            self.assertEqual(env["source"]["period_id"], "p1")
+
+    def test_decompressed_size_is_bounded(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(report.write_report(root, sample_payload(), DEVICE, FETCHED_AT)["saved_file"])
+            with patch.object(report, "MAX_ARCHIVE_BYTES", 50):
+                with self.assertRaises(ValueError):
+                    report.read_envelope(path)
+
+    def test_select_history_periods(self):
+        now = 100 * 86400
+        index = [
+            {"id": "latest", "to": now - 100},
+            {"id": "have", "to": now - 2 * 86400},
+            {"id": "new1", "to": now - 3 * 86400},
+            {"id": "new2", "to": now - 1 * 86400},
+            {"id": "old", "to": now - 40 * 86400},
+            {"id": "../evil", "to": now - 86400},
+            {"id": "noend"},
+            "junk",
+        ]
+        got = report.select_history_periods(index, "latest", {"have"}, now, 30)
+        self.assertEqual([e["id"] for e in got], ["new2", "new1"])  # newest first
+        self.assertEqual(report.select_history_periods(None, "x", set(), now, 30), [])
+        self.assertEqual(report.select_history_periods(index, "latest", set(), now, 0), [])
+
+    def test_archived_ids_and_values_cover_both_formats(self):
+        with tempfile.TemporaryDirectory() as root:
+            _legacy_write(root, _period("a", 1000, 60))
+            older_b = report.write_report(root, _period("b", 2000, 65), DEVICE, FETCHED_AT)
+            os.utime(older_b["saved_file"], (5000, 5000))
+            newer_b = report.write_report(root, _period("b", 2000, 66), DEVICE, FETCHED_AT)
+            os.utime(newer_b["saved_file"], (9999, 9999))
+            self.assertEqual(report.archived_period_ids(root, DEVICE), {"a", "b"})
+            values = report.archived_period_values(root, DEVICE)
+            self.assertEqual([(end, v["sleep_score"]) for end, v in values],
+                             [(1000.0, 60), (2000.0, 66)])  # newest capture of "b" wins
+
+    def test_purge_keeps_the_newest_and_only_removes_old_archives(self):
+        with tempfile.TemporaryDirectory() as root:
+            old = Path(report.write_report(root, _period("a", 1, 60), DEVICE, FETCHED_AT)["saved_file"])
+            os.utime(old, (0, 0))
+            newest = Path(report.write_report(root, _period("b", 2, 61), DEVICE, FETCHED_AT)["saved_file"])
+            self.assertEqual(report.purge_reports(root, DEVICE, 1), 1)
+            self.assertFalse(old.exists())
+            self.assertTrue(newest.exists())
+            os.utime(newest, (0, 0))  # even when ancient, the newest stays
+            self.assertEqual(report.purge_reports(root, DEVICE, 1), 0)
+            with self.assertRaises(report.ReportValidationError):
+                report.purge_reports(root, DEVICE, 0)
 
 
 if __name__ == "__main__":

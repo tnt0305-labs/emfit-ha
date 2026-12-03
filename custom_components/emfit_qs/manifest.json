@@ -1,6 +1,9 @@
 {
   "domain": "emfit_qs",
   "name": "EMFIT QS Community",
+  "after_dependencies": [
+    "recorder"
+  ],
   "codeowners": [
     "@TNT0305"
   ],

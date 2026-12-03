@@ -30,6 +30,8 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from .api import EmfitApiError, EmfitAuthError, EmfitCloudClient
 from .const import (
     CONF_BUFFER_HOURS,
+    CONF_HISTORY_DAYS,
+    CONF_IMPORT_HISTORY,
     CONF_POLL_INTERVAL,
     CONF_REPORT_RETENTION_DAYS,
     CONF_SERIAL,
@@ -37,11 +39,13 @@ from .const import (
     CONF_TOKEN,
     CONF_WEBHOOK_ID,
     DEFAULT_BUFFER_HOURS,
+    DEFAULT_HISTORY_DAYS,
     DEFAULT_POLL_INTERVAL,
     DEFAULT_REPORT_RETENTION_DAYS,
     DEFAULT_STALE_S,
     DOMAIN,
     MAX_BUFFER_HOURS,
+    MAX_HISTORY_DAYS,
     MAX_REPORT_RETENTION_DAYS,
     MIN_POLL_INTERVAL,
 )
@@ -56,6 +60,7 @@ _POLL = vol.All(int, vol.Range(min=MIN_POLL_INTERVAL, max=600))
 _BUFFER = vol.All(int, vol.Range(min=1, max=MAX_BUFFER_HOURS))
 _STALE = vol.All(int, vol.Range(min=30, max=600))
 _RETENTION = vol.All(int, vol.Range(min=0, max=MAX_REPORT_RETENTION_DAYS))
+_HISTORY_DAYS = vol.All(int, vol.Range(min=1, max=MAX_HISTORY_DAYS))
 
 
 def webhook_url(hass: HomeAssistant, webhook_id: str) -> str:
@@ -210,6 +215,8 @@ class EmfitQsConfigFlow(ConfigFlow, domain=DOMAIN):
                     vol.Required(CONF_DEVICE_ID): str,
                     vol.Optional(CONF_POLL_INTERVAL, default=DEFAULT_POLL_INTERVAL): _POLL,
                     vol.Optional(CONF_BUFFER_HOURS, default=DEFAULT_BUFFER_HOURS): _BUFFER,
+                    vol.Optional(CONF_IMPORT_HISTORY, default=True): bool,
+                    vol.Optional(CONF_HISTORY_DAYS, default=DEFAULT_HISTORY_DAYS): _HISTORY_DAYS,
                 }
             ),
             errors=errors,

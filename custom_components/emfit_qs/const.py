@@ -25,6 +25,18 @@ CONF_REPORT_RETENTION_DAYS = "report_retention_days"
 DEFAULT_REPORT_RETENTION_DAYS = 0
 MAX_REPORT_RETENTION_DAYS = 3650
 
+# One-time import of past sleep periods (cloud entries). Offered, ticked, at
+# setup; later imports go through the emfit_qs.import_sleep_history action.
+CONF_IMPORT_HISTORY = "import_history"
+CONF_HISTORY_DAYS = "history_days"
+DEFAULT_HISTORY_DAYS = 30
+MAX_HISTORY_DAYS = 3650
+# Etiquette toward Emfit's API: one request at a time, this many seconds
+# apart plus up to HISTORY_JITTER_S of random jitter; back off on 429/5xx.
+HISTORY_PAUSE_S = 5.0
+HISTORY_JITTER_S = 2.0
+HISTORY_BACKOFF_S = (60, 120, 240, 480, 960)
+
 # An entry uses the cloud when it holds credentials, and local push when it
 # holds a webhook id; either or both. Entries made before local push existed
 # are cloud-only and need no migration.

@@ -20,11 +20,26 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.service import async_register_admin_service
 
 from .api import EmfitApiError, EmfitAuthError
-from .const import CONF_REPORT_RETENTION_DAYS, DEFAULT_REPORT_RETENTION_DAYS, DOMAIN
+from .const import (
+    CONF_REPORT_RETENTION_DAYS,
+    DEFAULT_HISTORY_DAYS,
+    DEFAULT_REPORT_RETENTION_DAYS,
+    DOMAIN,
+    MAX_HISTORY_DAYS,
+    MAX_REPORT_RETENTION_DAYS,
+)
+from .history import get_history
 from .report_state import publish_report
-from .sleep_report import ReportValidationError, validate_device_id, write_report
+from .sleep_report import (
+    ReportValidationError,
+    purge_reports,
+    validate_device_id,
+    write_report,
+)
 
 SERVICE_FETCH_SLEEP_REPORT = "fetch_sleep_report"
+SERVICE_IMPORT_HISTORY = "import_sleep_history"
+SERVICE_PURGE_REPORTS = "purge_sleep_reports"
 _LOCKS_KEY = f"{DOMAIN}_sleep_report_locks"
 _SCHEMA = vol.Schema({vol.Optional("config_entry_id"): str})
 
@@ -72,7 +87,7 @@ def _select_coordinator(hass: HomeAssistant, config_entry_id: str | None) -> Any
 @callback
 def async_register_sleep_report_service(hass: HomeAssistant) -> None:
     """Register once at domain setup; keep registration across entry reloads."""
-    if hass.services.has_service(DOMAIN, SERVICE_FETCH_SLEEP_REPORT):
+    if hass.services.has_service(DOMAIN, SERVICE_IMPORT_HISTORY):
         return
 
     async def handle_fetch_sleep_report(call: ServiceCall) -> dict[str, Any] | None:
@@ -149,5 +164,47 @@ def async_register_sleep_report_service(hass: HomeAssistant) -> None:
         SERVICE_FETCH_SLEEP_REPORT,
         handle_fetch_sleep_report,
         schema=_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+
+    async def handle_import_history(call: ServiceCall) -> None:
+        coordinator = _select_coordinator(hass, call.data.get("config_entry_id"))
+        job = get_history(hass, coordinator.entry.entry_id)
+        if job is None:
+            raise ServiceValidationError("The Emfit connection is reloading. Try again shortly.")
+        job.async_start(int(call.data.get("days", DEFAULT_HISTORY_DAYS)))
+
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_IMPORT_HISTORY, handle_import_history,
+        schema=vol.Schema({
+            vol.Optional("config_entry_id"): str,
+            vol.Optional("days", default=DEFAULT_HISTORY_DAYS): vol.All(
+                vol.Coerce(int), vol.Range(min=1, max=MAX_HISTORY_DAYS)
+            ),
+        }),
+    )
+
+    async def handle_purge(call: ServiceCall) -> dict[str, Any] | None:
+        coordinator = _select_coordinator(hass, call.data.get("config_entry_id"))
+        try:
+            removed = await hass.async_add_executor_job(
+                purge_reports, hass.config.config_dir,
+                validate_device_id(coordinator.device_id), call.data["older_than_days"],
+            )
+        except ReportValidationError as err:
+            raise ServiceValidationError(str(err)) from err
+        except OSError as err:
+            raise HomeAssistantError("Could not delete old reports; check permissions.") from err
+        result = {"removed_reports": removed}
+        return result if call.return_response else None
+
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_PURGE_REPORTS, handle_purge,
+        schema=vol.Schema({
+            vol.Optional("config_entry_id"): str,
+            vol.Required("older_than_days"): vol.All(
+                vol.Coerce(int), vol.Range(min=1, max=MAX_REPORT_RETENTION_DAYS)
+            ),
+        }),
         supports_response=SupportsResponse.OPTIONAL,
     )

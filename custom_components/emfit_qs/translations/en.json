@@ -18,7 +18,13 @@
           "password": "Password",
           "device_id": "Device ID",
           "poll_interval": "Poll interval (seconds)",
-          "buffer_hours": "History buffer (hours)"
+          "buffer_hours": "History buffer (hours)",
+          "import_history": "Import my past sleep reports",
+          "history_days": "How far back (days)"
+        },
+        "data_description": {
+          "import_history": "One time, in the background: fetches your sleep reports from Emfit (one every few seconds, so a month takes a few minutes) and adds them to Home Assistant's history, so the trend graphs start full. About 60 KB each on disk. Import more later with the action 'Emfit QS: Import sleep history'.",
+          "history_days": "30 days to start; up to 3650."
         }
       },
       "both": {
@@ -29,7 +35,13 @@
           "password": "Password",
           "device_id": "Device ID",
           "poll_interval": "Poll interval (seconds)",
-          "buffer_hours": "History buffer (hours)"
+          "buffer_hours": "History buffer (hours)",
+          "import_history": "Import my past sleep reports",
+          "history_days": "How far back (days)"
+        },
+        "data_description": {
+          "import_history": "One time, in the background: fetches your sleep reports from Emfit (one every few seconds, so a month takes a few minutes) and adds them to Home Assistant's history, so the trend graphs start full. About 60 KB each on disk. Import more later with the action 'Emfit QS: Import sleep history'.",
+          "history_days": "30 days to start; up to 3650."
         }
       },
       "local": {
@@ -84,6 +96,9 @@
           "token": "Local push token (optional)",
           "stale_seconds": "Local feed counts as down after no reading for (seconds)",
           "report_retention_days": "Keep archived cloud sleep reports for (days; 0 = forever)"
+        },
+        "data_description": {
+          "report_retention_days": "Reports older than this are deleted automatically (the newest is always kept). For a one-off cleanup, use the action 'Emfit QS: Purge old sleep reports'. Home Assistant's long-term statistics are not affected."
         }
       }
     },
@@ -110,6 +125,16 @@
       },
       "heart_rate_status": {
         "name": "Heart rate status"
+      },
+      "history_import": {
+        "name": "Sleep history import",
+        "state": {
+          "never": "Not run",
+          "running": "Importing",
+          "paused": "Paused",
+          "stopped": "Stopped",
+          "done": "Done"
+        }
       }
     },
     "binary_sensor": {
@@ -118,6 +143,46 @@
       },
       "intention_to_leave_bed": {
         "name": "Intention to leave bed"
+      }
+    }
+  },
+  "services": {
+    "fetch_sleep_report": {
+      "name": "Fetch full sleep report",
+      "description": "Fetch Emfit's latest cloud sleep period, preserve its full response privately on disk and update the 41 nightly report sensors. This action is manual; no background schedule is added.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Emfit cloud integration",
+          "description": "Optional when exactly one Emfit cloud device is configured."
+        }
+      }
+    },
+    "import_sleep_history": {
+      "name": "Import sleep history",
+      "description": "Fetch past sleep periods from Emfit in the background (one every few seconds, never one already saved) and add them to Home Assistant's long-term statistics. Progress shows on the \"Sleep history import\" sensor. Capped by the report retention, if one is set.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Emfit cloud integration",
+          "description": "Optional when exactly one Emfit cloud device is configured."
+        },
+        "days": {
+          "name": "Days",
+          "description": "Import periods that ended in the last this-many days."
+        }
+      }
+    },
+    "purge_sleep_reports": {
+      "name": "Purge old sleep reports",
+      "description": "Delete archived sleep reports older than the given number of days. The newest report is always kept. Long-term statistics are not affected.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Emfit cloud integration",
+          "description": "Optional when exactly one Emfit cloud device is configured."
+        },
+        "older_than_days": {
+          "name": "Older than (days)",
+          "description": "Delete reports from periods that ended more than this many days ago."
+        }
       }
     }
   }

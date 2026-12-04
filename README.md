@@ -29,7 +29,7 @@ Two pieces, one install:
     cloud involved. See *Local push* below.
 
   Entities for HR / RR / activity / bed presence (+ HRV with the cloud; sleep
-  state, heart-rate status and intention-to-leave-bed with local push), each
+  state, heart-rate status and leaving-bed with local push), each
   with a `source` attribute, plus a rolling in-memory buffer served to the
   card over a websocket command.
 - `custom_components/emfit_qs/frontend/emfit-vitals-card.js` — self-contained
@@ -86,7 +86,7 @@ that dashboard resource and the file in `/config/www/`. Until you do, the old
 copy may load first and win.
 
 Entities: heart rate, respiratory rate, activity, bed presence; HRV (RMSSD)
-with the cloud; sleep state, heart-rate status and intention-to-leave-bed with
+with the cloud; sleep state, heart-rate status and leaving-bed with
 local push. The poll interval, the history buffer (1–48 h) and turning local
 push on for an existing cloud entry are under the integration's *Configure*.
 

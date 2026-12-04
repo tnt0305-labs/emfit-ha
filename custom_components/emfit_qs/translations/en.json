@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "EMFIT QS Community",
-        "description": "Where should Home Assistant get the data? Local push needs the controller's REST API setting. The cloud adds HRV and fills the history after a Home Assistant restart.",
+        "description": "Choose where Home Assistant gets its data. Local push is set up in the controller's REST API settings. The cloud also provides heart rate variability (HRV) and fills in the history after a Home Assistant restart.",
         "menu_options": {
           "cloud": "Emfit cloud",
           "both": "Emfit cloud and local push",
@@ -12,7 +12,7 @@
       },
       "cloud": {
         "title": "Emfit QS account",
-        "description": "Sign in with your Emfit QS credentials. The device ID is the long number shown in the device's page URL on qs.emfit.com.",
+        "description": "Sign in with your Emfit QS credentials. The device ID is the long number in your browser's address bar when you open the device's page on qs.emfit.com.",
         "data": {
           "username": "Email",
           "password": "Password",
@@ -23,13 +23,13 @@
           "history_days": "How far back (days)"
         },
         "data_description": {
-          "import_history": "One time, in the background: fetches your sleep reports from Emfit (one every few seconds, so a month takes a few minutes) and adds them to Home Assistant's history, so the trend graphs start full. About 60 KB each on disk. Import more later with the action 'Emfit QS: Import sleep history'.",
-          "history_days": "30 days to start; up to 3650."
+          "import_history": "Home Assistant fetches your past sleep reports from the Emfit cloud and adds them to its history, so the trend graphs start full. This runs once, in the background, one report every few seconds, so a month takes a few minutes. Each report takes about 60 KB of storage. You can import more later with the action 'Emfit QS: Import sleep history'.",
+          "history_days": "The default is 30 days; the maximum is 3650."
         }
       },
       "both": {
         "title": "Emfit QS account",
-        "description": "Sign in with your Emfit QS credentials. The device ID is the long number shown in the device's page URL on qs.emfit.com. The next step sets up local push.",
+        "description": "Sign in with your Emfit QS credentials. The device ID is the long number in your browser's address bar when you open the device's page on qs.emfit.com. The next step sets up local push.",
         "data": {
           "username": "Email",
           "password": "Password",
@@ -40,8 +40,8 @@
           "history_days": "How far back (days)"
         },
         "data_description": {
-          "import_history": "One time, in the background: fetches your sleep reports from Emfit (one every few seconds, so a month takes a few minutes) and adds them to Home Assistant's history, so the trend graphs start full. About 60 KB each on disk. Import more later with the action 'Emfit QS: Import sleep history'.",
-          "history_days": "30 days to start; up to 3650."
+          "import_history": "Home Assistant fetches your past sleep reports from the Emfit cloud and adds them to its history, so the trend graphs start full. This runs once, in the background, one report every few seconds, so a month takes a few minutes. Each report takes about 60 KB of storage. You can import more later with the action 'Emfit QS: Import sleep history'.",
+          "history_days": "The default is 30 days; the maximum is 3650."
         }
       },
       "local": {
@@ -65,13 +65,13 @@
       }
     },
     "create_entry": {
-      "local": "Now open the controller's REST API page (the controller's IP address followed by /sleep_config.html), set Server URL to:\n\n{webhook_url}\n\nleave Use HTTPS off, save, and press Refresh status: it should say OK. If the URL above uses a host name, try Home Assistant's IP address instead. The URL is also shown in this entry's options."
+      "local": "Now open the controller's REST API page at `http://<controller-ip>/sleep_config.html` and set Server URL to:\n\n{webhook_url}\n\nleave Use HTTPS off, save, and press Refresh status: it should say OK. If the URL above uses a host name, try Home Assistant's IP address instead. The URL is also shown in this entry's options."
     },
     "error": {
-      "invalid_auth": "Emfit rejected the email/password.",
+      "invalid_auth": "Incorrect email or password.",
       "cannot_connect": "Could not reach the Emfit cloud.",
       "invalid_device": "Logged in, but that device ID was not accepted.",
-      "mat_unreachable": "Couldn't reach the mat. Is it still on the network?",
+      "mat_unreachable": "Couldn't reach the mat. Check that it is on the network.",
       "mat_rejected": "The mat refused the new settings.",
       "mat_cannot_reach_ha": "The mat saved the settings but can't reach Home Assistant. Check that Home Assistant's local address (Settings → System → Network) is one the mat can reach.",
       "no_internal_url": "Home Assistant doesn't know its own local address. Set it under Settings → System → Network, then try again."
@@ -94,7 +94,7 @@
           "local_push": "Also use local push from the controller",
           "serial_number": "Controller serial number (needed to turn on local push)",
           "token": "Local push token (optional)",
-          "stale_seconds": "Local feed counts as down after no reading for (seconds)",
+          "stale_seconds": "Local push timeout (seconds)",
           "report_retention_days": "Keep archived cloud sleep reports for (days; 0 = forever)"
         },
         "data_description": {
@@ -129,7 +129,7 @@
       "history_import": {
         "name": "Sleep history import",
         "state": {
-          "never": "Not run",
+          "never": "Not started",
           "running": "Importing",
           "paused": "Paused",
           "stopped": "Stopped",
@@ -142,18 +142,18 @@
         "name": "Bed presence"
       },
       "intention_to_leave_bed": {
-        "name": "Intention to leave bed"
+        "name": "Leaving bed"
       }
     }
   },
   "services": {
     "fetch_sleep_report": {
       "name": "Fetch full sleep report",
-      "description": "Fetch Emfit's latest cloud sleep period, preserve its full response privately on disk and update the 41 nightly report sensors. This action is manual; no background schedule is added.",
+      "description": "Fetch the full report for the latest sleep period from the Emfit cloud, save it in Home Assistant's storage and update the 41 sleep report sensors. Reports are fetched only when you run this action.",
       "fields": {
         "config_entry_id": {
           "name": "Emfit cloud integration",
-          "description": "Optional when exactly one Emfit cloud device is configured."
+          "description": "Leave empty if only one Emfit cloud device is set up."
         }
       }
     },
@@ -163,21 +163,21 @@
       "fields": {
         "config_entry_id": {
           "name": "Emfit cloud integration",
-          "description": "Optional when exactly one Emfit cloud device is configured."
+          "description": "Leave empty if only one Emfit cloud device is set up."
         },
         "days": {
           "name": "Days",
-          "description": "Import periods that ended in the last this-many days."
+          "description": "Import reports for sleep periods that ended within this many days."
         }
       }
     },
     "purge_sleep_reports": {
       "name": "Purge old sleep reports",
-      "description": "Delete archived sleep reports older than the given number of days. The newest report is always kept. Long-term statistics are not affected.",
+      "description": "Delete archived sleep reports older than the given number of days, counted from when each sleep period ended. The newest report is always kept. Long-term statistics are not affected.",
       "fields": {
         "config_entry_id": {
           "name": "Emfit cloud integration",
-          "description": "Optional when exactly one Emfit cloud device is configured."
+          "description": "Leave empty if only one Emfit cloud device is set up."
         },
         "older_than_days": {
           "name": "Older than (days)",

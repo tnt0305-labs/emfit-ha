@@ -265,15 +265,34 @@ class EmfitQsCoordinator(DataUpdateCoordinator[None]):
         return t, self._points[t]
 
     def _newest(self, key: str) -> tuple[Any, str | None]:
-        """Newest fresh value of hr/rr across sources, with its source."""
+        """Newest fresh value of hr/rr across sources, with its source.
+
+        Emfit often leaves one epoch's hr or rr empty (movement, a weak
+        signal). An empty newest point does not blank the sensor: the newest
+        NON-empty value still inside each source's freshness window is used.
+        Only when nothing fresh remains does the sensor become unknown.
+        """
         best_t, best_v, best_src = None, None, None
-        c = self._cloud_fresh()
-        if c and c[1][key] is not None:
-            best_t, best_v, best_src = c[0], c[1][key], SOURCE_CLOUD
-        if self.local and self.local.alive and self.local.reading_t_ms is not None:
-            lv = self.local.points.get(self.local.reading_t_ms, {}).get(key)
-            if lv is not None and (best_t is None or self.local.reading_t_ms >= best_t):
-                best_v, best_src = lv, SOURCE_LOCAL
+        if self._points:
+            floor = time.time() * 1000 - STALE_S * 1000
+            for t in sorted(self._points, reverse=True):
+                if t < floor:
+                    break
+                v = self._points[t].get(key)
+                if v is not None:
+                    best_t, best_v, best_src = t, v, SOURCE_CLOUD
+                    break
+        local = self.local
+        if local and local.alive and local.reading_t_ms is not None:
+            floor = local.reading_t_ms - local.stale_s * 1000
+            for t in sorted(local.points, reverse=True):
+                if t < floor:
+                    break
+                lv = local.points[t].get(key)
+                if lv is not None:
+                    if best_t is None or t >= best_t:
+                        best_v, best_src = lv, SOURCE_LOCAL
+                    break
         return best_v, best_src
 
     @property

@@ -2088,10 +2088,18 @@ async function emfitBuildSleepView(config, hass) {
     const entryId = res.entryId;
     const full = { columns: 'full' };
     const tile = (k, name) => (E[k] ? { type: 'tile', entity: E[k], name } : null);
-    const gauge = (k, name, min, max) => (E[k] ? { type: 'gauge', entity: E[k], name, min, max, needle: true } : null);
+    // A gauge shows an error for a non-numeric state; while the reading is
+    // absent (empty bed, no fresh value) show a plain tile in its place.
+    const ABSENT = ['unknown', 'unavailable'];
+    const gauge = (k, name, min, max) => (E[k] ? [
+        { type: 'gauge', entity: E[k], name, min, max, needle: true,
+          visibility: [{ condition: 'state', entity: E[k], state_not: ABSENT }] },
+        { type: 'tile', entity: E[k], name,
+          visibility: [{ condition: 'state', entity: E[k], state: ABSENT }] },
+    ] : null);
     const rows = (pairs) => pairs.filter(([k]) => E[k]).map(([k, name]) => ({ entity: E[k], name }));
     const section = (heading, icon, cards, badges) => {
-        const body = cards.filter(Boolean);
+        const body = cards.flat().filter(Boolean);
         if (!body.length) return null;
         const head = { type: 'heading', heading, icon };
         if (badges && badges.length) head.badges = badges;

@@ -65,7 +65,7 @@
       }
     },
     "create_entry": {
-      "local": "Now open the controller's REST API page at `http://<controller-ip>/sleep_config.html` and set Server URL to:\n\n{webhook_url}\n\nleave Use HTTPS off, save, and press Refresh status: it should say OK. If the URL above uses a host name, try Home Assistant's IP address instead. The URL is also shown in this entry's options."
+      "local": "Now open the controller's REST API page at `http://[controller IP]/sleep_config.html` and set Server URL to:\n\n{webhook_url}\n\nleave Use HTTPS off, save, and press Refresh status: it should say OK. If the URL above uses a host name, try Home Assistant's IP address instead. The URL is also shown in this entry's options."
     },
     "error": {
       "invalid_auth": "Incorrect email or password.",

@@ -65,7 +65,7 @@
       }
     },
     "create_entry": {
-      "local": "Avaa Emfit-laitteen REST API -asetussivu osoitteessa `http://<controller-ip>/sleep_config.html`. Kirjoita Server URL -kenttään seuraava osoite:\n\n{webhook_url}\n\nJätä Use HTTPS -valinta pois päältä, tallenna asetukset ja paina Refresh status. Yhteyden tilaksi pitäisi tulla OK. Jos edellä oleva osoite sisältää palvelimen nimen, kokeile sen sijaan Home Assistantin IP-osoitetta. Osoite näkyy myös integraation asetuksissa."
+      "local": "Avaa Emfit-laitteen REST API -asetussivu osoitteessa `http://[laitteen IP-osoite]/sleep_config.html`. Kirjoita Server URL -kenttään seuraava osoite:\n\n{webhook_url}\n\nJätä Use HTTPS -valinta pois päältä, tallenna asetukset ja paina Refresh status. Yhteyden tilaksi pitäisi tulla OK. Jos edellä oleva osoite sisältää palvelimen nimen, kokeile sen sijaan Home Assistantin IP-osoitetta. Osoite näkyy myös integraation asetuksissa."
     },
     "error": {
       "invalid_auth": "Sähköpostiosoite tai salasana on virheellinen.",

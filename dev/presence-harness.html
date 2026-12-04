@@ -9,6 +9,10 @@
              (what a cloud+local entry serves right after an HA restart)
     night  — out 3h->2h, in 2h->30min (cloud vitals every 4 s), out since
     cloud  — cloud only, no `bed` samples: old gap-based shading, no strip
+    blip   - in bed for the last hour except 100 s out, 30 min ago: HR/RR/MV
+             lines must BREAK there (the device said the bed was empty)
+    cloudblip - the same vitals without `bed` samples: the lines stay joined
+             (under the 10 min threshold, nothing says he left)
   window.__ready resolves with {errors, statuses}.
 -->
 <!doctype html>
@@ -25,6 +29,8 @@
 <h2>empty bed (local samples only)</h2><div id="empty"></div>
 <h2>night: out → in (cloud vitals) → out</h2><div id="night"></div>
 <h2>cloud only (no bed samples)</h2><div id="cloud"></div>
+<h2>blip: 100 s out of bed, reported by the device</h2><div id="blip"></div>
+<h2>blip, cloud only (no bed samples)</h2><div id="cloudblip"></div>
 
 <script src="../custom_components/emfit_qs/frontend/emfit-vitals-card.js"></script>
 <script>
@@ -63,6 +69,14 @@ const SCEN = {
   cloud: { points: vitals(NOW - 2 * H, NOW - 0.5 * H), hrv: [],
            presence: { isPresent: false, fromMs: NOW - 0.5 * H }, windowMs: 12 * H, entryId: 'x' },
 };
+{
+  const a = NOW - H, b = NOW - 0.5 * H, c = b + 100e3;
+  const pts = [...vitals(a, b - 20000), ...vitals(c, NOW)];
+  SCEN.blip = { points: pts, hrv: [], provisionalFromMs: null,
+                bed: [...bedSamples(a, b - 20000, true), ...bedSamples(b, c - 20000, false), ...bedSamples(c, NOW, true)],
+                presence: { isPresent: true, fromMs: c }, windowMs: 12 * H, entryId: 'x' };
+  SCEN.cloudblip = { points: pts, hrv: [], presence: { isPresent: true, fromMs: a }, windowMs: 12 * H, entryId: 'x' };
+}
 
 const errors = [];
 window.addEventListener('error', e => errors.push(String(e.message)));
@@ -79,7 +93,9 @@ function mount(id) {
 }
 
 window.__ready = (async () => {
-  const cards = ['empty', 'night', 'cloud'].map(mount);
+  // outside HA the card registers at DOMContentLoaded, after this script runs
+  await customElements.whenDefined('emfit-vitals-card');
+  const cards = ['empty', 'night', 'cloud', 'blip', 'cloudblip'].map(mount);
   await new Promise(r => setTimeout(r, 1500));
   const statuses = cards.map(c => (c.shadowRoot || c).querySelector('.status')?.textContent ?? '(no .status)');
   return { errors, statuses };

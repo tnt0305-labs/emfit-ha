@@ -110,14 +110,25 @@ const RENDER_THROTTLE_MS = 1000;
 // filter spans those interleave-induced nulls while still breaking the line
 // on genuine gaps: out-of-bed for the dense vitals, cross-session voids for
 // HRV.
-function makeGapsFilter(maxSpanMs) {
+//
+// getOutRuns (optional) returns the out-of-bed runs the device itself
+// reported ([{from, to}] in ms; local push only). A null-gap in which such a
+// run starts is always kept, however short: the device said the bed was empty,
+// so a line across it would show a reading nobody took. Without reported
+// presence (cloud only) the span threshold is all there is to go on.
+//
+// The gap pairs are canvas pixels, hence posToVal's third argument.
+function makeGapsFilter(maxSpanMs, getOutRuns) {
     const thresholdSec = maxSpanMs / 1000;
     return (u, _sidx, _idx0, _idx1, nullGaps) => {
         if (!nullGaps?.length) return nullGaps;
+        const outRuns = getOutRuns ? getOutRuns() : [];
         return nullGaps.filter(([px0, px1]) => {
-            const x0 = u.posToVal(px0, 'x');
-            const x1 = u.posToVal(px1, 'x');
-            return (x1 - x0) >= thresholdSec;
+            const x0 = u.posToVal(px0, 'x', true);
+            const x1 = u.posToVal(px1, 'x', true);
+            if ((x1 - x0) >= thresholdSec) return true;
+            const from = x0 * 1000, to = x1 * 1000;
+            return outRuns.some(r => r.from >= from && r.from <= to);
         });
     };
 }
@@ -555,6 +566,8 @@ function createVitalsChart(opts) {
     let renderTimer = null;
     let chartSessions = []; // [{from, to}] in ms
     let chartOutRuns = [];  // out-of-bed runs (local push only), for the presence strip
+    // HR/RR/MV break wherever the device reported the bed empty (see makeGapsFilter).
+    const vitalsGapsByPresence = makeGapsFilter(SESSION_GAP_MS, () => chartOutRuns);
     const trackVisibility = TRACKS.reduce(
         (m, t) => (m[t.key] = t.defaultVisible !== false, m),
         {}
@@ -1024,7 +1037,7 @@ function createVitalsChart(opts) {
                     stroke: color,
                     width: 1.5,
                     spanGaps: false,
-                    gaps: t.gaps,
+                    gaps: t.gaps === vitalsGapsFilter ? vitalsGapsByPresence : t.gaps,
                     // Sparse series (HRV): visible dot at every actual sample,
                     // gated by on-screen density. Dense series (HR/RR/MV): none.
                     points: t.showPoints

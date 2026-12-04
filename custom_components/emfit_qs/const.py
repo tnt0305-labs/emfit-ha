@@ -18,6 +18,9 @@ DEFAULT_BUFFER_HOURS = 3
 MAX_BUFFER_HOURS = 48
 
 WS_CMD_HISTORY = f"{DOMAIN}/history"
+# Entity map for the bundled dashboard strategy: {key: entity_id} from the
+# entity registry, so dashboards never need entity IDs typed in.
+WS_CMD_ENTITIES = f"{DOMAIN}/entities"
 
 # Cloud sleep-report archive (cloud entries): after each successful save,
 # delete captures older than this many days. 0 = keep forever (the default).

@@ -120,9 +120,18 @@ Things to know:
 
 ## A ready-made dashboard
 
-Want something to start from? [docs/dashboard.md](docs/dashboard.md) has a
-paste-in Sleep dashboard: live vitals, Emfit's latest sleep report, and
+Want something to start from? Make a new dashboard, open its raw
+configuration editor, and replace everything with:
+
+```yaml
+strategy:
+  type: custom:emfit-qs
+```
+
+You get a Sleep view with live vitals, Emfit's latest sleep report and
 30-day trends, built from the bundled card and Home Assistant's own cards.
+It finds your Emfit entities by itself. Details, and how to make it your
+own, are in [docs/dashboard.md](docs/dashboard.md).
 
 ## Card options
 

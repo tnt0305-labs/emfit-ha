@@ -2062,17 +2062,142 @@ class EmfitVitalsCardEditor extends HTMLElement {
     }
 }
 
-if (!customElements.get('emfit-vitals-card-editor')) {
-    customElements.define('emfit-vitals-card-editor', EmfitVitalsCardEditor);
+// ============ DASHBOARD STRATEGY ============
+// `strategy: {type: custom:emfit-qs}` builds the sample Sleep view
+// (docs/dashboard.md) from this integration's own entity map, so nobody types
+// entity IDs. Works as a whole dashboard or as one view of an existing one;
+// "Take control" in the dashboard editor turns it into ordinary, editable YAML.
+//   entry_id: <config-entry id>   # optional; omit = the first Emfit entry
+
+async function emfitBuildSleepView(config, hass) {
+    const msg = { type: 'emfit_qs/entities' };
+    if (config && config.entry_id) msg.entry_id = config.entry_id;
+    let res;
+    try {
+        res = await hass.callWS(msg);
+    } catch (err) {
+        return {
+            title: 'Sleep', path: 'sleep', icon: 'mdi:bed', type: 'sections',
+            sections: [{ type: 'grid', cards: [{
+                type: 'markdown',
+                content: 'No EMFIT QS integration found. Add it under **Settings → Devices & services**, then reload this page.',
+            }] }],
+        };
+    }
+    const E = res.entities || {};
+    const entryId = res.entryId;
+    const full = { columns: 'full' };
+    const tile = (k, name) => (E[k] ? { type: 'tile', entity: E[k], name } : null);
+    const gauge = (k, name, min, max) => (E[k] ? { type: 'gauge', entity: E[k], name, min, max, needle: true } : null);
+    const rows = (pairs) => pairs.filter(([k]) => E[k]).map(([k, name]) => ({ entity: E[k], name }));
+    const section = (heading, icon, cards, badges) => {
+        const body = cards.filter(Boolean);
+        if (!body.length) return null;
+        const head = { type: 'heading', heading, icon };
+        if (badges && badges.length) head.badges = badges;
+        return { type: 'grid', cards: [head, ...body] };
+    };
+    const graph = (title, pairs) => {
+        const entities = rows(pairs);
+        return entities.length ? { type: 'history-graph', title, entities, hours_to_show: 720, grid_options: full } : null;
+    };
+    const entitiesCard = (title, pairs) => {
+        const entities = rows(pairs);
+        return entities.length ? { type: 'entities', title, state_color: false, entities, grid_options: full } : null;
+    };
+    const R = (k) => `sleep_report_${k}`;
+    const hasReports = Object.keys(E).some((k) => k.startsWith('sleep_report_'));
+
+    const now = section('Right now', 'mdi:bed-outline', [
+        tile('bed_presence', 'In bed'),
+        tile('sleep_state', 'Sleep state'),
+        gauge('heart_rate', 'Heart rate', 30, 120),
+        gauge('respiratory_rate', 'Breathing', 0, 30),
+        tile('rmssd', 'HRV (RMSSD)'),
+        { type: 'custom:emfit-vitals-card', entry_id: entryId, theme: 'emfit', value_size: 'large',
+          default_view: 'period', grid_options: full },
+    ]);
+    const report = hasReports ? section('Latest sleep report', 'mdi:file-chart-outline', [
+        { type: 'button', name: 'Fetch latest report', icon: 'mdi:cloud-download-outline',
+          tap_action: { action: 'perform-action', perform_action: 'emfit_qs.fetch_sleep_report',
+                        data: { config_entry_id: entryId } },
+          grid_options: { columns: 'full', rows: 1 } },
+        tile(R('sleep_score'), 'Sleep score'),
+        tile(R('sleep_duration'), 'Asleep'),
+        tile(R('time_in_bed_duration'), 'In bed'),
+        tile(R('sleep_efficiency'), 'Efficiency'),
+        tile(R('sleep_onset_duration'), 'Fell asleep in'),
+        tile(R('sleep_awakenings'), 'Awakenings'),
+        tile(R('bed_exit_count'), 'Bed exits'),
+        tile(R('tossnturn_count'), 'Tosses and turns'),
+        entitiesCard('Sleep stages', [
+            [R('sleep_class_light_duration'), 'Light'], [R('sleep_class_deep_duration'), 'Deep'],
+            [R('sleep_class_rem_duration'), 'REM'], [R('sleep_class_awake_duration'), 'Awake']]),
+        entitiesCard('Overnight', [
+            [R('measured_hr_avg'), 'Heart rate, average'], [R('measured_hr_min'), 'Heart rate, lowest'],
+            [R('measured_rr_avg'), 'Breathing, average'], [R('measured_rmssd_avg'), 'HRV (RMSSD), average'],
+            [R('hrv_rmssd_morning'), 'HRV (RMSSD), morning'], [R('hrv_rmssd_evening'), 'HRV (RMSSD), evening']]),
+    ], E[R('sleep_score')] ? [{ type: 'entity', entity: E[R('sleep_score')], show_state: true }] : null) : null;
+    const trends = hasReports ? section('Last 30 days', 'mdi:chart-line', [
+        graph('Sleep score', [[R('sleep_score'), 'Score']]),
+        graph('Time asleep', [[R('sleep_duration'), 'Asleep'], [R('time_in_bed_duration'), 'In bed']]),
+        graph('Overnight heart rate and HRV', [[R('measured_hr_avg'), 'Heart rate'], [R('measured_rmssd_avg'), 'HRV (RMSSD)']]),
+    ]) : null;
+
+    return {
+        title: 'Sleep', path: 'sleep', icon: 'mdi:bed', type: 'sections', max_columns: 3,
+        sections: [now, report, trends].filter(Boolean),
+    };
 }
 
-customElements.define('emfit-vitals-card', EmfitVitalsCard);
+class EmfitQsViewStrategy extends HTMLElement {
+    static async generate(config, hass) {
+        return emfitBuildSleepView(config, hass);
+    }
+}
 
-window.customCards = window.customCards || [];
-window.customCards.push({
-    type: 'emfit-vitals-card',
-    name: 'EMFIT QS Vitals Card (Community)',
-    description: 'Emfit QS vitals (HR/RR/MV/HRV) time-series with presence shading, pan/zoom, and live updates via the emfit_qs integration.',
-});
+class EmfitQsDashboardStrategy extends HTMLElement {
+    static async generate(config, hass) {
+        return { title: 'Sleep', views: [await emfitBuildSleepView(config, hass)] };
+    }
+}
+
+// ============ REGISTRATION ============
+// Home Assistant's app.js replaces window.customElements with its own scoped
+// registry early in startup. This module is an extra frontend module and can
+// run first on a cold page load; anything defined before the swap is invisible
+// to HA ("Custom element doesn't exist" until a reload). So wait until HA has
+// defined its root element (after the swap), then register. Outside HA (the
+// dev harness) there is no <home-assistant> element: register at once.
+function emfitRegisterAll() {
+    const ce = window.customElements;
+    const def = (name, cls) => { if (!ce.get(name)) ce.define(name, cls); };
+    def('emfit-vitals-card-editor', EmfitVitalsCardEditor);
+    def('emfit-vitals-card', EmfitVitalsCard);
+    def('ll-strategy-view-emfit-qs', EmfitQsViewStrategy);
+    def('ll-strategy-dashboard-emfit-qs', EmfitQsDashboardStrategy);
+    window.customCards = window.customCards || [];
+    if (!window.customCards.some((c) => c.type === 'emfit-vitals-card')) {
+        window.customCards.push({
+            type: 'emfit-vitals-card',
+            name: 'EMFIT QS Vitals Card (Community)',
+            description: 'Emfit QS vitals (HR/RR/MV/HRV) time-series with presence shading, pan/zoom, and live updates via the emfit_qs integration.',
+        });
+    }
+}
+
+{
+    let done = false;
+    const go = () => { if (!done) { done = true; emfitRegisterAll(); } };
+    if (window.customElements.get('home-assistant')) {
+        go();
+    } else {
+        window.customElements.whenDefined('home-assistant').then(go);
+        const notHa = () => { if (!document.querySelector('home-assistant')) go(); };
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', notHa);
+        else notHa();
+        setTimeout(go, 15000);   // last resort: never leave the card unregistered
+    }
+}
 
 })();

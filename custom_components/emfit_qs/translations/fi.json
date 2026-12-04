@@ -3,57 +3,57 @@
     "step": {
       "user": {
         "title": "EMFIT QS Community",
-        "description": "Mistä Home Assistant hakee tiedot? Paikallinen push vaatii ohjausyksikön REST API -asetuksen. Pilvipalvelu lisää HRV:n ja täydentää historian Home Assistantin uudelleenkäynnistyksen jälkeen.",
+        "description": "Valitse, mistä Home Assistant saa mittaustiedot. Paikallinen tiedonsiirto määritetään Emfit-laitteen REST API -asetuksissa. Pilvipalvelu tarjoaa lisäksi sykevälivaihtelutiedot (HRV) ja täydentää mittaushistorian Home Assistantin uudelleenkäynnistyksen jälkeen.",
         "menu_options": {
           "cloud": "Emfit-pilvipalvelu",
-          "both": "Emfit-pilvipalvelu ja paikallinen push",
-          "local": "Vain paikallinen push (ei pilvipalvelua)"
+          "both": "Emfit-pilvipalvelu ja paikallinen tiedonsiirto",
+          "local": "Vain paikallinen tiedonsiirto (ei pilvipalvelua)"
         }
       },
       "cloud": {
         "title": "Emfit QS -tili",
-        "description": "Kirjaudu Emfit QS -tunnuksillasi. Laitetunnus on pitkä numero, joka näkyy laitteen sivun osoitteessa qs.emfit.com-palvelussa.",
+        "description": "Kirjaudu Emfit QS -tilillesi. Laitetunnus on pitkä numerosarja, joka näkyy selaimen osoiterivillä, kun avaat laitteen sivun qs.emfit.com-palvelussa.",
         "data": {
           "username": "Sähköposti",
           "password": "Salasana",
           "device_id": "Laitetunnus",
           "poll_interval": "Kyselyväli (sekuntia)",
-          "buffer_hours": "Historiapuskuri (tuntia)",
-          "import_history": "Tuo aiemmat uniraporttini",
-          "history_days": "Kuinka kauas taaksepäin (päivää)"
+          "buffer_hours": "Mittaushistorian pituus (tuntia)",
+          "import_history": "Tuo aiemmat uniraportit",
+          "history_days": "Tuotavan unihistorian pituus (päivää)"
         },
         "data_description": {
-          "import_history": "Kerran, taustalla: hakee uniraporttisi Emfitiltä (yksi muutaman sekunnin välein, joten kuukausi vie muutaman minuutin) ja lisää ne Home Assistantin historiaan, jotta trendikaaviot eivät ala tyhjinä. Noin 60 kt levytilaa raporttia kohden. Lisää voi tuoda myöhemmin toiminnolla 'Emfit QS: Tuo unihistoria'.",
-          "history_days": "Aluksi 30 päivää; enintään 3650."
+          "import_history": "Home Assistant hakee aiemmat uniraportit Emfitin pilvipalvelusta. Tuonti tapahtuu taustalla. Raportit haetaan yksi kerrallaan muutaman sekunnin välein, joten kuukauden tietojen tuonti kestää muutaman minuutin. Yksi raportti vie noin 60 kt tallennustilaa. Voit tuoda lisää raportteja myöhemmin toiminnolla ”Emfit QS: Tuo unihistoria”.",
+          "history_days": "Oletusarvo on 30 päivää. Enimmäisaika on 3 650 päivää."
         }
       },
       "both": {
         "title": "Emfit QS -tili",
-        "description": "Kirjaudu Emfit QS -tunnuksillasi. Laitetunnus on pitkä numero, joka näkyy laitteen sivun osoitteessa qs.emfit.com-palvelussa. Seuraavassa vaiheessa määritetään paikallinen push.",
+        "description": "Kirjaudu Emfit QS -tilillesi. Laitetunnus on pitkä numerosarja, joka näkyy selaimen osoiterivillä, kun avaat laitteen sivun qs.emfit.com-palvelussa. Seuraavaksi määritetään paikallinen tiedonsiirto.",
         "data": {
           "username": "Sähköposti",
           "password": "Salasana",
           "device_id": "Laitetunnus",
           "poll_interval": "Kyselyväli (sekuntia)",
-          "buffer_hours": "Historiapuskuri (tuntia)",
-          "import_history": "Tuo aiemmat uniraporttini",
-          "history_days": "Kuinka kauas taaksepäin (päivää)"
+          "buffer_hours": "Mittaushistorian pituus (tuntia)",
+          "import_history": "Tuo aiemmat uniraportit",
+          "history_days": "Tuotavan unihistorian pituus (päivää)"
         },
         "data_description": {
-          "import_history": "Kerran, taustalla: hakee uniraporttisi Emfitiltä (yksi muutaman sekunnin välein, joten kuukausi vie muutaman minuutin) ja lisää ne Home Assistantin historiaan, jotta trendikaaviot eivät ala tyhjinä. Noin 60 kt levytilaa raporttia kohden. Lisää voi tuoda myöhemmin toiminnolla 'Emfit QS: Tuo unihistoria'.",
-          "history_days": "Aluksi 30 päivää; enintään 3650."
+          "import_history": "Home Assistant hakee aiemmat uniraportit Emfitin pilvipalvelusta. Tuonti tapahtuu taustalla. Raportit haetaan yksi kerrallaan muutaman sekunnin välein, joten kuukauden tietojen tuonti kestää muutaman minuutin. Yksi raportti vie noin 60 kt tallennustilaa. Voit tuoda lisää raportteja myöhemmin toiminnolla ”Emfit QS: Tuo unihistoria”.",
+          "history_days": "Oletusarvo on 30 päivää. Enimmäisaika on 3 650 päivää."
         }
       },
       "local": {
-        "title": "Emfit QS: paikallinen push",
-        "description": "Ohjausyksikkö lähettää (POST) jokaisen lukeman Home Assistantille. Anna sen sarjanumero. Tunniste (token) on valinnainen: jos asetat sellaisen, anna ohjausyksikölle sama arvo Bearer-tunnisteena tai omana otsakkeenaan.",
+        "title": "Emfit QS: paikallinen tiedonsiirto",
+        "description": "Emfit-laite lähettää mittaustiedot Home Assistantille POST-pyyntöinä. Anna laitteen sarjanumero. Tunniste (token) on valinnainen. Jos käytät tunnistetta, aseta sama arvo Emfit-laitteen asetuksissa joko Bearer-tunnisteeksi tai mukautetun otsakekentän arvoksi.",
         "data": {
           "serial_number": "Sarjanumero",
           "token": "Tunniste (valinnainen)"
         }
       },
       "reauth_confirm": {
-        "title": "Kirjaudu Emfit QS:ään uudelleen",
+        "title": "Kirjaudu uudelleen Emfit QS -tilillesi",
         "data": {
           "username": "Sähköposti",
           "password": "Salasana"
@@ -61,25 +61,25 @@
       },
       "discovery_confirm": {
         "title": "Emfit QS löytyi",
-        "description": "Löytyi Emfit QS **{serial}** osoitteesta {host} (laiteohjelmisto {fw}).\n\nLähetä, niin Home Assistant asettaa maton lähettämään lukemansa tänne yksityisellä tunnisteella, jotta vain tämä matto hyväksytään. Mitään ei tarvitse kopioida tai kirjoittaa. Tämä korvaa matolle mahdollisesti jo asetetun push-kohteen; Emfit-sovellus toimii edelleen."
+        "description": "Emfit QS **{serial}** löytyi osoitteesta {host} (laiteohjelmisto {fw}).\n\nVahvista käyttöönotto. Home Assistant määrittää Emfit-laitteen lähettämään mittaustiedot suoraan Home Assistantiin ja luo yhteydelle yksilöllisen tunnisteen. Näin vain tämän laitteen lähetykset hyväksytään. Sinun ei tarvitse kopioida tai kirjoittaa mitään. Jos laitteelle on jo asetettu vastaanotto-osoite, se korvataan. Emfit-sovellus toimii edelleen normaalisti."
       }
     },
     "create_entry": {
-      "local": "Avaa nyt ohjausyksikön REST API -sivu (ohjausyksikön IP-osoite ja perään /sleep_config.html) ja aseta Server URL -kenttään:\n\n{webhook_url}\n\nJätä Use HTTPS pois päältä, tallenna ja paina Refresh status: tilan pitäisi olla OK. Jos yllä oleva osoite käyttää isäntänimeä, kokeile sen sijaan Home Assistantin IP-osoitetta. Osoite näkyy myös tämän integraation asetuksissa."
+      "local": "Avaa Emfit-laitteen REST API -asetussivu osoitteessa `http://<controller-ip>/sleep_config.html`. Kirjoita Server URL -kenttään seuraava osoite:\n\n{webhook_url}\n\nJätä Use HTTPS -valinta pois päältä, tallenna asetukset ja paina Refresh status. Yhteyden tilaksi pitäisi tulla OK. Jos edellä oleva osoite sisältää palvelimen nimen, kokeile sen sijaan Home Assistantin IP-osoitetta. Osoite näkyy myös integraation asetuksissa."
     },
     "error": {
-      "invalid_auth": "Emfit hylkäsi sähköpostin tai salasanan.",
+      "invalid_auth": "Sähköpostiosoite tai salasana on virheellinen.",
       "cannot_connect": "Emfit-pilvipalveluun ei saatu yhteyttä.",
       "invalid_device": "Kirjautuminen onnistui, mutta laitetunnusta ei hyväksytty.",
-      "mat_unreachable": "Mattoon ei saatu yhteyttä. Onko se yhä verkossa?",
-      "mat_rejected": "Matto hylkäsi uudet asetukset.",
-      "mat_cannot_reach_ha": "Matto tallensi asetukset, mutta ei tavoita Home Assistantia. Tarkista, että Home Assistantin paikallinen osoite (Asetukset → Järjestelmä → Verkko) on matolle tavoitettavissa.",
-      "no_internal_url": "Home Assistant ei tiedä omaa paikallista osoitettaan. Aseta se kohdassa Asetukset → Järjestelmä → Verkko ja yritä uudelleen."
+      "mat_unreachable": "Emfit-laitteeseen ei saada yhteyttä. Varmista, että laite on verkossa.",
+      "mat_rejected": "Emfit-laite ei hyväksynyt uusia asetuksia.",
+      "mat_cannot_reach_ha": "Emfit-laite tallensi asetukset, mutta ei saa yhteyttä Home Assistantiin. Tarkista Home Assistantin paikallinen osoite kohdasta Asetukset → Järjestelmä → Verkko. Varmista myös, että Emfit-laite saa yhteyden tähän osoitteeseen.",
+      "no_internal_url": "Home Assistantin paikallista osoitetta ei ole määritetty. Määritä se kohdassa Asetukset → Järjestelmä → Verkko ja yritä uudelleen."
     },
     "abort": {
       "already_configured": "Tämä Emfit-laite on jo määritetty.",
       "reauth_successful": "Uudelleenkirjautuminen onnistui.",
-      "not_emfit": "Laite ei tunnistautunut Emfit-matoksi."
+      "not_emfit": "Laitetta ei tunnistettu Emfit-laitteeksi."
     },
     "flow_title": "{name}"
   },
@@ -87,23 +87,23 @@
     "step": {
       "init": {
         "title": "Emfit QS -asetukset",
-        "description": "Ohjausyksikön paikallisen pushin osoite: {webhook_url}",
+        "description": "Aseta Emfit-laitteen Server URL -kenttään seuraava osoite: {webhook_url}",
         "data": {
           "poll_interval": "Pilvipalvelun kyselyväli (sekuntia)",
-          "buffer_hours": "Historiapuskuri (tuntia)",
-          "local_push": "Käytä myös ohjausyksikön paikallista pushia",
-          "serial_number": "Ohjausyksikön sarjanumero (tarvitaan paikallisen pushin käyttöönottoon)",
-          "token": "Paikallisen pushin tunniste (valinnainen)",
-          "stale_seconds": "Paikallinen syöte katsotaan katkenneeksi, kun lukemaa ei ole tullut (sekuntia)",
-          "report_retention_days": "Säilytä tallennetut pilven uniraportit (päivää; 0 = aina)"
+          "buffer_hours": "Mittaushistorian pituus (tuntia)",
+          "local_push": "Käytä myös paikallista tiedonsiirtoa",
+          "serial_number": "Emfit-laitteen sarjanumero (tarvitaan paikalliseen tiedonsiirtoon)",
+          "token": "Paikallisen tiedonsiirron tunniste (valinnainen)",
+          "stale_seconds": "Paikallisen tiedonsiirron aikakatkaisu (sekuntia)",
+          "report_retention_days": "Säilytysaika (päivää)"
         },
         "data_description": {
-          "report_retention_days": "Tätä vanhemmat raportit poistetaan automaattisesti (uusin säilytetään aina). Kertaluonteiseen siivoukseen käytä toimintoa 'Emfit QS: Poista vanhat uniraportit'. Home Assistantin pitkäaikaistilastoihin tämä ei vaikuta."
+          "report_retention_days": "Arvo 0 poistaa automaattisen poistamisen käytöstä. Asetettua säilytysaikaa vanhemmat uniraportit poistetaan automaattisesti. Uusin raportti säilytetään aina. Voit poistaa vanhoja raportteja myös itse toiminnolla ”Emfit QS: Poista vanhat uniraportit”. Poistaminen ei vaikuta Home Assistantin pitkäaikaistilastoihin."
         }
       }
     },
     "error": {
-      "serial_required": "Anna ohjausyksikön sarjanumero ottaaksesi paikallisen pushin käyttöön."
+      "serial_required": "Anna Emfit-laitteen sarjanumero, jotta voit ottaa paikallisen tiedonsiirron käyttöön."
     }
   },
   "entity": {
@@ -129,8 +129,8 @@
       "history_import": {
         "name": "Unihistorian tuonti",
         "state": {
-          "never": "Ei ajettu",
-          "running": "Tuodaan",
+          "never": "Ei aloitettu",
+          "running": "Käynnissä",
           "paused": "Tauolla",
           "stopped": "Pysäytetty",
           "done": "Valmis"
@@ -139,49 +139,49 @@
     },
     "binary_sensor": {
       "bed_presence": {
-        "name": "Sängyssä"
+        "name": "Sängyssäolo"
       },
       "intention_to_leave_bed": {
-        "name": "Aikomus nousta sängystä"
+        "name": "Poistumassa sängystä"
       }
     }
   },
   "services": {
     "fetch_sleep_report": {
-      "name": "Hae koko uniraportti",
-      "description": "Hakee Emfitin pilvipalvelusta viimeisimmän unijakson, tallentaa koko vastauksen yksityisesti levylle ja päivittää 41 yöllistä raporttianturia. Toiminto ajetaan käsin; taustalla ei ajasteta mitään.",
+      "name": "Hae uniraportti",
+      "description": "Hakee Emfitin pilvipalvelusta uusimman unijakson koko raportin ja tallentaa sen Home Assistantin tallennustilaan. Samalla päivitetään 41 uniraporttianturia. Raportti haetaan vain, kun käynnistät tämän toiminnon.",
       "fields": {
         "config_entry_id": {
-          "name": "Emfit-pilvi-integraatio",
-          "description": "Valinnainen, kun määritettynä on tasan yksi Emfit-pilvilaite."
+          "name": "Emfit-pilvipalvelun integraatio",
+          "description": "Voit jättää tämän tyhjäksi, jos käytössä on vain yksi Emfit-pilvipalveluun yhdistetty laite."
         }
       }
     },
     "import_sleep_history": {
       "name": "Tuo unihistoria",
-      "description": "Hakee Emfitiltä aiempia unijaksoja taustalla (yksi muutaman sekunnin välein, ei koskaan jo tallennettua) ja lisää ne Home Assistantin pitkäaikaistilastoihin. Edistyminen näkyy Unihistorian tuonti -anturissa. Rajoittuu raporttien säilytysaikaan, jos sellainen on asetettu.",
+      "description": "Hakee aiemmat uniraportit Emfitin pilvipalvelusta. Tuonti tapahtuu taustalla. Raportit haetaan yksi kerrallaan muutaman sekunnin välein, eikä jo tallennettuja raportteja haeta uudelleen. Tiedot lisätään Home Assistantin pitkäaikaistilastoihin. Tuonnin eteneminen näkyy Unihistorian tuonti -anturissa. Asetettu säilytysaika rajaa myös tuotavaa historiaa.",
       "fields": {
         "config_entry_id": {
-          "name": "Emfit-pilvi-integraatio",
-          "description": "Valinnainen, kun määritettynä on tasan yksi Emfit-pilvilaite."
+          "name": "Emfit-pilvipalvelun integraatio",
+          "description": "Voit jättää tämän tyhjäksi, jos käytössä on vain yksi Emfit-pilvipalveluun yhdistetty laite."
         },
         "days": {
-          "name": "Päivät",
-          "description": "Tuo jaksot, jotka päättyivät näin monen viime päivän aikana."
+          "name": "Päivien määrä",
+          "description": "Valitse, kuinka monen viime päivän ajalta haluat tuoda uniraportit. Mukaan otetaan vain tänä aikana päättyneet unijaksot."
         }
       }
     },
     "purge_sleep_reports": {
       "name": "Poista vanhat uniraportit",
-      "description": "Poistaa tallennetut uniraportit, jotka ovat annettua päivien määrää vanhempia. Uusin raportti säilytetään aina. Pitkäaikaistilastoihin tämä ei vaikuta.",
+      "description": "Poistaa uniraportit, jotka ovat valitsemaasi päivien määrää vanhempia. Aika lasketaan unijakson päättymisestä. Uusin raportti säilytetään aina. Poistaminen ei vaikuta Home Assistantin pitkäaikaistilastoihin.",
       "fields": {
         "config_entry_id": {
-          "name": "Emfit-pilvi-integraatio",
-          "description": "Valinnainen, kun määritettynä on tasan yksi Emfit-pilvilaite."
+          "name": "Emfit-pilvipalvelun integraatio",
+          "description": "Voit jättää tämän tyhjäksi, jos käytössä on vain yksi Emfit-pilvipalveluun yhdistetty laite."
         },
         "older_than_days": {
-          "name": "Vanhemmat kuin (päivää)",
-          "description": "Poista raportit jaksoista, jotka päättyivät yli näin monta päivää sitten."
+          "name": "Päivien määrä",
+          "description": "Poistaa raportit, joiden unijakson päättymisestä on kulunut yli annettu määrä päiviä."
         }
       }
     }

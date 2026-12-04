@@ -25,6 +25,11 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.network import NoURLAvailableError
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .api import EmfitApiError, EmfitAuthError, EmfitCloudClient
@@ -61,6 +66,8 @@ _BUFFER = vol.All(int, vol.Range(min=1, max=MAX_BUFFER_HOURS))
 _STALE = vol.All(int, vol.Range(min=30, max=600))
 _RETENTION = vol.All(int, vol.Range(min=0, max=MAX_REPORT_RETENTION_DAYS))
 _HISTORY_DAYS = vol.All(int, vol.Range(min=1, max=MAX_HISTORY_DAYS))
+# Masked in the form, like every other Home Assistant password field.
+_PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 
 
 def webhook_url(hass: HomeAssistant, webhook_id: str) -> str:
@@ -211,7 +218,7 @@ class EmfitQsConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_USERNAME): str,
-                    vol.Required(CONF_PASSWORD): str,
+                    vol.Required(CONF_PASSWORD): _PASSWORD,
                     vol.Required(CONF_DEVICE_ID): str,
                     vol.Optional(CONF_POLL_INTERVAL, default=DEFAULT_POLL_INTERVAL): _POLL,
                     vol.Optional(CONF_BUFFER_HOURS, default=DEFAULT_BUFFER_HOURS): _BUFFER,
@@ -338,7 +345,7 @@ class EmfitQsConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_USERNAME): str,
-                    vol.Required(CONF_PASSWORD): str,
+                    vol.Required(CONF_PASSWORD): _PASSWORD,
                 }
             ),
             errors=errors,

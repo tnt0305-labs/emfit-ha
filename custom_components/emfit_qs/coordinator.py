@@ -58,6 +58,10 @@ STALE_S = 180
 # within this distance (3 cloud ticks).
 FILL_GAP_MS = 12_000
 
+# While the bed is empty and /since has answered 400, try it again only this
+# often (instead of on every poll).
+NO_SESSION_REPROBE_S = 600
+
 SOURCE_CLOUD = "cloud"
 SOURCE_LOCAL = "local"
 
@@ -97,6 +101,10 @@ class EmfitQsCoordinator(DataUpdateCoordinator[None]):
         self._hrv_cursor_s: int | None = None  # newest HRV epoch ts seen
         self._last_hrv_pass_s: float = 0.0  # monotonic-ish wall time of last deep pass
         self._cloud_presence: dict[str, Any] = {"isPresent": None, "fromMs": None}
+        # True once /since has answered 400 for the current empty-bed stretch;
+        # cleared when the mat says present again. See _async_update_data.
+        self._no_session = False
+        self._no_session_probe_s = 0  # wall time of the 400 that set it
         if client is None:
             self.last_update_success = False  # local only: nothing yet
 
@@ -152,21 +160,37 @@ class EmfitQsCoordinator(DataUpdateCoordinator[None]):
 
         try:
             status = await self.client.async_get(f"device/status/{self.device_id}")
-            try:
-                monitor = await self.client.async_get(
-                    f"monitor/{self.device_id}/since/{since_s}"
-                )
-            except EmfitApiError as err:
-                # /since answers HTTP 400 "Incorrect params" for as long as
-                # nobody is on the mat (measured on one device over 7 days:
-                # 311 such 400s, and the presence entity read "off" for 0.1 h
-                # against 83 h unavailable — every empty-bed stretch). That is
-                # "no session", not a failure: keep the buffer, report absent.
-                # A 400 while the mat says present is still an error.
-                if err.status == 400 and not _says_present(status):
-                    monitor = None
-                else:
-                    raise
+            present = _says_present(status)
+            if present or now_s - self._no_session_probe_s >= NO_SESSION_REPROBE_S:
+                self._no_session = False
+            if self._no_session:
+                # Empty bed, and /since has already said so: don't ask again
+                # until the mat reports someone present. Otherwise every poll
+                # of every empty bed is a request Emfit has to answer with 400.
+                # It is still tried every NO_SESSION_REPROBE_S, so a status
+                # wording we don't recognise can't hide an occupied bed for long.
+                monitor = None
+            else:
+                try:
+                    monitor = await self.client.async_get(
+                        f"monitor/{self.device_id}/since/{since_s}"
+                    )
+                except EmfitApiError as err:
+                    # /since answers HTTP 400 "Incorrect params" for as long as
+                    # nobody is on the mat (measured on one device over 7 days:
+                    # 311 such 400s, and the presence entity read "off" for
+                    # 0.1 h against 83 h unavailable — every empty-bed stretch).
+                    # That is "no session", not a failure: keep the buffer,
+                    # report absent, and ask only every NO_SESSION_REPROBE_S
+                    # until presence returns (the first 400 of a stretch is kept, so points that
+                    # arrive just after the person gets up are still fetched).
+                    # A 400 while the mat says present is still an error.
+                    if err.status == 400 and not present:
+                        monitor = None
+                        self._no_session = True
+                        self._no_session_probe_s = now_s
+                    else:
+                        raise
         except EmfitAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except EmfitApiError as err:

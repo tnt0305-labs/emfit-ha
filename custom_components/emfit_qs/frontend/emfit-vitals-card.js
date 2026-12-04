@@ -2130,6 +2130,18 @@ async function emfitBuildSleepView(config, hass) {
           tap_action: { action: 'perform-action', perform_action: 'emfit_qs.fetch_sleep_report',
                         data: { config_entry_id: entryId } },
           grid_options: { columns: 'full', rows: 1 } },
+        // Emfit skips sleep analysis for short or broken-up periods: no score,
+        // stages or time asleep, and efficiency / morning HRV sent as 0.
+        (E[R('sleep_score')] && E[R('time_in_bed_duration')]) ? {
+            type: 'markdown', grid_options: full,
+            content: "Emfit didn't analyse this period's sleep (too short or too broken up), "
+                + 'so there is no score, time asleep or sleep stages. Efficiency and morning HRV '
+                + 'of 0 in such a period mean "not computed", not measured zeros.',
+            visibility: [
+                { condition: 'state', entity: E[R('sleep_score')], state: ['unknown'] },
+                { condition: 'state', entity: E[R('time_in_bed_duration')], state_not: ['unknown', 'unavailable'] },
+            ],
+        } : null,
         tile(R('sleep_score'), 'Sleep score'),
         tile(R('sleep_duration'), 'Asleep'),
         tile(R('time_in_bed_duration'), 'In bed'),

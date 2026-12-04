@@ -37,6 +37,17 @@ four `measured_*` metrics, but responses in December 2026 carry only
 `measured_activity_avg`. Emfit's documentation does not cover these cloud
 fields, so this may be a change on Emfit's side.
 
+**Short or broken-up periods have no sleep analysis.** For some periods
+Emfit sends time in bed, bed exits, heart rate and HRV but no sleep score,
+time asleep, sleep stages, time to fall asleep or awakenings. In the author's
+data this happened to every period with under about two hours in bed and
+many bed exits (4 of 40 periods), and to no longer one. Those sensors show
+`unknown`. In the same periods Emfit sends **sleep efficiency 0** and can
+send **morning HRV (RMSSD) 0**; the integration passes both through
+unchanged, but read them as "not computed", not as measured zeros. They also
+appear as zeros on trend graphs. The bundled dashboard shows a note when the
+latest report is one of these.
+
 ## Fetch a report
 
 Add an Emfit cloud account (or cloud + local push) through the existing

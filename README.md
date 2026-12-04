@@ -212,6 +212,13 @@ See [sleep-report documentation](docs/sleep-reports.md) for field provenance,
 the history import, privacy, archive location, restart behavior and an
 automation example.
 
+## Languages
+
+The integration, the card and the Sleep dashboard follow the language of your
+Home Assistant profile and fall back to English. Each language is one small
+file per part; [docs/translating.md](docs/translating.md) shows how to add
+yours.
+
 ## Design tenets
 
 

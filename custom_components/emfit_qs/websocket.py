@@ -10,7 +10,8 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN, WS_CMD_ENTITIES, WS_CMD_HISTORY
+from .card_i18n import card_strings
+from .const import DOMAIN, WS_CMD_CARD_STRINGS, WS_CMD_ENTITIES, WS_CMD_HISTORY
 
 _REGISTERED_FLAG = f"{DOMAIN}_ws_registered"
 
@@ -22,6 +23,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     hass.data[_REGISTERED_FLAG] = True
     websocket_api.async_register_command(hass, ws_history)
     websocket_api.async_register_command(hass, ws_entities)
+    websocket_api.async_register_command(hass, ws_card_strings)
 
 
 def _coordinator(hass: HomeAssistant, connection, msg) -> Any | None:
@@ -95,3 +97,19 @@ def ws_entities(
         msg["id"],
         {"entryId": entry.entry_id, "title": entry.title, "entities": entities},
     )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_CMD_CARD_STRINGS,
+        vol.Required("language"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_card_strings(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The card's text in the asked language; empty when there is no file for
+    it (the card then keeps its built-in English)."""
+    strings = await hass.async_add_executor_job(card_strings, msg["language"])
+    connection.send_result(msg["id"], {"language": msg["language"], "strings": strings})

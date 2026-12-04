@@ -21,6 +21,8 @@ WS_CMD_HISTORY = f"{DOMAIN}/history"
 # Entity map for the bundled dashboard strategy: {key: entity_id} from the
 # entity registry, so dashboards never need entity IDs typed in.
 WS_CMD_ENTITIES = f"{DOMAIN}/entities"
+# The card's text in one language (frontend/translations/<code>.json).
+WS_CMD_CARD_STRINGS = f"{DOMAIN}/card_strings"
 
 # Cloud sleep-report archive (cloud entries): after each successful save,
 # delete captures older than this many days. 0 = keep forever (the default).

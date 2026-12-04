@@ -65,13 +65,164 @@ if (customElements.get('emfit-vitals-card')) return;
 
 // ============ CONSTANTS (ported from vitals-chart.js) ============
 
+// ============ TRANSLATIONS ============
+// Every piece of text the card, its editor and the Sleep dashboard show.
+// Home Assistant's own translations/*.json cannot carry a card's text, so each
+// language has a file of its own beside this one: frontend/translations/<code>.json
+// (fi.json, sv.json, pt-BR.json, ...). The integration serves it over the
+// websocket (`emfit_qs/card_strings`) in the language of the user's HA profile.
+// A key a file leaves out falls back to English. See docs/translating.md.
+//
+// English is also built in, below, so the card has its text before anything
+// loads and when nothing can. The block is plain JSON and must stay identical
+// to frontend/translations/en.json (tests/test_card_i18n.py checks).
+//
+// Key groups: series.ha.* / series.emfit.* = the six series in each theme's
+// wording (keep the emfit ones short: a long label widens the readout tile);
+// chip.* and view.* = the chips beside the chart; status.* = the line under
+// the chart while there is nothing to draw; editor.* = the card's dialog on a
+// storage-mode dashboard; dash.* = the Sleep dashboard (strategy custom:emfit-qs).
+/* i18n-en-begin */
+const EMFIT_I18N_EN = {
+    "series.ha.hr": "HR",
+    "series.ha.rr": "RR",
+    "series.ha.mv": "MV",
+    "series.ha.rmssd": "RMSSD",
+    "series.ha.lfhf": "LF/HF",
+    "series.ha.hfpct": "HF%",
+    "series.emfit.hr": "Heart rate",
+    "series.emfit.rr": "Respiration",
+    "series.emfit.mv": "Movement",
+    "series.emfit.rmssd": "HRV",
+    "series.emfit.lfhf": "LF/HF",
+    "series.emfit.hfpct": "HF%",
+    "chip.toggle": "Toggle {series}",
+    "chip.live": "Live",
+    "chip.live_title": "Return to the live view (the selected window, following new readings)",
+    "view.period.label": "Bed",
+    "view.period.title": "Presence period: from when Emfit says this stretch in bed began (or the last one, if the bed is empty)",
+    "view.10m.label": "10m",
+    "view.10m.title": "Last 10 minutes",
+    "view.1h.label": "1h",
+    "view.1h.title": "Last hour",
+    "status.loading": "Loading Emfit history…",
+    "status.waiting": "Connected — waiting for Emfit data…",
+    "status.in_bed_waiting": "In bed — waiting for the first readings…",
+    "status.not_in_bed": "Not in bed — vitals appear when someone lies down",
+    "status.not_in_bed_since": "Not in bed since {time} — vitals appear when someone lies down",
+    "status.history_failed": "emfit_qs/history failed — is the emfit_qs integration loaded? ({error})",
+    "editor.label.title": "Title",
+    "editor.label.hours": "History window",
+    "editor.label.default_view": "Default view",
+    "editor.label.value_size": "Live value size",
+    "editor.label.theme": "Theme",
+    "editor.label.source": "Data source",
+    "editor.label.entry_id": "Config entry ID",
+    "editor.help.hours": "Capped by the integration's history buffer (set in the integration options). Also the presence-period view's fallback when the buffer has no time in bed.",
+    "editor.help.default_view": "What the chart shows when it opens. The chips beside the chart switch views at any time.",
+    "editor.help.source": "Only matters when the integration uses both the cloud and local push. Automatic shows the cloud's denser history and fills its gaps with local readings.",
+    "editor.help.entry_id": "Leave blank unless the account has more than one Emfit device.",
+    "editor.option.view.period": "Presence period (the current stretch in bed)",
+    "editor.option.view.10m": "Last 10 minutes",
+    "editor.option.view.1h": "Last hour",
+    "editor.option.view.hours": "History window (the hours setting)",
+    "editor.option.size.small": "Small — value inline on the legend chips",
+    "editor.option.size.large": "Large — readout tiles",
+    "editor.option.theme.ha": "Home Assistant — match the dashboard",
+    "editor.option.theme.emfit": "Emfit — qs2 palette and wording",
+    "editor.option.source.auto": "Automatic — best available",
+    "editor.option.source.cloud": "Emfit cloud only",
+    "editor.option.source.local": "Local push only",
+    "dash.title": "Sleep",
+    "dash.no_integration": "No EMFIT QS integration found. Add it under **Settings → Devices & services**, then reload this page.",
+    "dash.now.heading": "Right now",
+    "dash.now.in_bed": "In bed",
+    "dash.now.sleep_state": "Sleep state",
+    "dash.now.heart_rate": "Heart rate",
+    "dash.now.breathing": "Breathing",
+    "dash.now.hrv": "HRV (RMSSD)",
+    "dash.report.heading": "Latest sleep report",
+    "dash.report.fetch": "Fetch latest report",
+    "dash.report.not_analysed": "Emfit didn't analyse this period's sleep (too short or too broken up), so there is no score, time asleep or sleep stages. Efficiency and morning HRV of 0 in such a period mean \"not computed\", not measured zeros.",
+    "dash.report.sleep_score": "Sleep score",
+    "dash.report.asleep": "Asleep",
+    "dash.report.time_in_bed": "In bed",
+    "dash.report.efficiency": "Efficiency",
+    "dash.report.fell_asleep_in": "Fell asleep in",
+    "dash.report.awakenings": "Awakenings",
+    "dash.report.bed_exits": "Bed exits",
+    "dash.report.tosses_and_turns": "Tosses and turns",
+    "dash.report.stages": "Sleep stages",
+    "dash.report.stage_light": "Light",
+    "dash.report.stage_deep": "Deep",
+    "dash.report.stage_rem": "REM",
+    "dash.report.stage_awake": "Awake",
+    "dash.report.overnight": "Overnight",
+    "dash.report.hr_avg": "Heart rate, average",
+    "dash.report.hr_min": "Heart rate, lowest",
+    "dash.report.rr_avg": "Breathing, average",
+    "dash.report.rmssd_avg": "HRV (RMSSD), average",
+    "dash.report.rmssd_morning": "HRV (RMSSD), morning",
+    "dash.report.rmssd_evening": "HRV (RMSSD), evening",
+    "dash.trends.heading": "Last 30 days",
+    "dash.trends.score_title": "Sleep score",
+    "dash.trends.score": "Score",
+    "dash.trends.asleep_title": "Time asleep",
+    "dash.trends.asleep": "Asleep",
+    "dash.trends.time_in_bed": "In bed",
+    "dash.trends.hr_hrv_title": "Overnight heart rate and HRV",
+    "dash.trends.hr": "Heart rate",
+    "dash.trends.hrv": "HRV (RMSSD)"
+};
+/* i18n-en-end */
+
+const EMFIT_I18N = { en: EMFIT_I18N_EN };
+const emfitLangLoads = new Map(); // language code -> Promise<boolean>
+
+/** Fetch `lang`'s text from the integration, once per page. Resolves true when
+ * text for it arrived (then it is in EMFIT_I18N), false when there is none:
+ * English, no file for that language, or an integration older than the card. */
+function emfitLoadLang(hass, lang) {
+    const code = String(lang || 'en');
+    if (code === 'en' || !hass || typeof hass.callWS !== 'function') return Promise.resolve(false);
+    if (!emfitLangLoads.has(code)) {
+        emfitLangLoads.set(code, hass.callWS({ type: 'emfit_qs/card_strings', language: code })
+            .then((res) => {
+                const strings = res && res.strings;
+                if (!strings || !Object.keys(strings).length) return false;
+                EMFIT_I18N[code] = strings;
+                return true;
+            })
+            .catch(() => false));
+    }
+    return emfitLangLoads.get(code);
+}
+
+/** The language of the user's HA profile ('en' before `hass` arrives). */
+function emfitLang(hass) {
+    return (hass && ((hass.locale && hass.locale.language) || hass.language)) || 'en';
+}
+
+/** Text for `key` in `lang`: the exact language, else its base (pt-BR -> pt),
+ * else English. {name} placeholders are filled from `vars`. */
+function emfitT(lang, key, vars) {
+    const code = String(lang || 'en');
+    const base = code.split('-')[0];
+    const table = [EMFIT_I18N[code], EMFIT_I18N[base], EMFIT_I18N.en].find(d => d && d[key] != null);
+    let text = table ? table[key] : key;
+    if (vars) {
+        for (const name of Object.keys(vars)) text = text.split(`{${name}}`).join(String(vars[name]));
+    }
+    return text;
+}
+
 // View presets (from the author's sleep-logging dashboard): which window the
-// chart frames while following live. Order = chip order.
+// chart frames while following live. Order = chip order. Label and tooltip are
+// the translations `view.<id>.label` / `view.<id>.title`.
 const VIEWS = [
-    { id: 'period', icon: 'mdi:bed', label: 'Bed',
-      title: 'Presence period: from when Emfit says this stretch in bed began (or the last one, if the bed is empty)' },
-    { id: '10m', label: '10m', title: 'Last 10 minutes' },
-    { id: '1h',  label: '1h',  title: 'Last hour' },
+    { id: 'period', icon: 'mdi:bed' },
+    { id: '10m' },
+    { id: '1h' },
 ];
 // 'hours' (the card's `hours` setting) is selectable as default_view only.
 const VIEW_IDS = [...VIEWS.map(v => v.id), 'hours'];
@@ -204,13 +355,13 @@ const EMFIT_SERIES = {
     hr: '#EF4444', rr: '#14B8A6', mv: '#8B5CF6',
     rmssd: '#22C55E', lfhf: '#F59E0B', hfpct: '#EC4899',
 };
-// "Respiration" rather than "Respiratory rate": Emfit's own tile markup carries
-// both strings as a responsive long/short pair, and the long one makes the badge
-// far wider than its value needs, pushing the reset chip onto a second row.
-const EMFIT_LABELS = {
-    hr: 'Heart rate', rr: 'Respiration', mv: 'Movement',
-    rmssd: 'HRV', lfhf: 'LF/HF', hfpct: 'HF%',
-};
+// Series wording per theme and language (`series.<theme>.<key>` in EMFIT_I18N).
+// English `emfit` says "Respiration" rather than "Respiratory rate": Emfit's
+// own tile markup carries both strings as a responsive long/short pair, and the
+// long one makes the badge far wider than its value needs, pushing the reset
+// chip onto a second row.
+const seriesLabels = (theme, lang) => Object.fromEntries(
+    TRACKS.map(t => [t.key, emfitT(lang, `series.${theme}.${t.key}`)]));
 
 // Icon per metric, for the Emfit-style readout tiles. Theirs are custom
 // artwork; these are the nearest mdi equivalents, which HA already ships.
@@ -221,7 +372,7 @@ const TRACK_ICONS = {
 
 const EMFIT_FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif';
 
-function resolveTokens(theme, host, dark) {
+function resolveTokens(theme, host, dark, lang) {
     if (theme === 'emfit') {
         return {
             theme, dark,
@@ -236,7 +387,7 @@ function resolveTokens(theme, host, dark) {
             grid: dark ? 'rgba(209, 213, 219, 0.10)' : 'rgba(17, 24, 39, 0.08)',
             tick: dark ? 'rgba(209, 213, 219, 0.25)' : 'rgba(17, 24, 39, 0.20)',
             series: EMFIT_SERIES,
-            labels: EMFIT_LABELS,
+            labels: seriesLabels('emfit', lang),
         };
     }
     const cs = getComputedStyle(host);
@@ -256,7 +407,7 @@ function resolveTokens(theme, host, dark) {
         grid: 'rgba(128, 128, 128, 0.18)',
         tick: 'rgba(128, 128, 128, 0.35)',
         series: OUR_SERIES,
-        labels: OUR_LABELS,
+        labels: seriesLabels('ha', lang),
     };
 }
 
@@ -1447,9 +1598,18 @@ class EmfitVitalsCard extends HTMLElement {
         // under us when the user switches dashboard theme.
         const hadHass = !!this._hass;
         const prevDark = hadHass ? this._isDark() : null;
+        const prevLang = this._lang;
         this._hass = hass;
+        this._lang = emfitLang(hass);
+        if (this._lang !== prevLang) {
+            const lang = this._lang;
+            emfitLoadLang(hass, lang).then((ok) => {
+                if (ok && this._lang === lang && this.isConnected) this._applyTheme();
+            });
+        }
         if (hass && this.isConnected) {
-            if (!hadHass || this._isDark() !== prevDark) this._applyTheme();
+            // The labels ride in the theme tokens, so a language change is a re-theme.
+            if (!hadHass || this._isDark() !== prevDark || this._lang !== prevLang) this._applyTheme();
             this._ensureStarted();
         }
     }
@@ -1526,6 +1686,8 @@ class EmfitVitalsCard extends HTMLElement {
         this._applyValueSize();
     }
 
+    _t(key, vars) { return emfitT(this._lang, key, vars); }
+
     _applyTitle() {
         if (this._titleEl) this._titleEl.textContent = this._config.title || '';
     }
@@ -1571,7 +1733,7 @@ class EmfitVitalsCard extends HTMLElement {
     // colours into its options at construction, so a theme change rebuilds the
     // chart — cheap, and this only fires on a config edit or a light/dark flip.
     _applyTheme({ rebuildChart = true } = {}) {
-        const tokens = resolveTokens(this._config.theme, this, this._isDark());
+        const tokens = resolveTokens(this._config.theme, this, this._isDark(), this._lang);
         this._tokens = tokens;
         applyTokenVars(this, tokens);
         this.classList.toggle('evc-emfit', tokens.theme === 'emfit');
@@ -1592,15 +1754,33 @@ class EmfitVitalsCard extends HTMLElement {
     _applyChipTheme() {
         if (!this._chipEls) return;
         const tokens = this._tokens
-            || resolveTokens(this._config.theme, this, this._isDark());
+            || resolveTokens(this._config.theme, this, this._isDark(), this._lang);
         for (const track of TRACKS) {
             const chip = this._chipEls[track.key];
             if (!chip) continue;
             const label = tokens.labels[track.key] || track.label;
             chip.style.color = tokens.series[track.key] || track.color;
-            chip.title = `Toggle ${label}`;
+            chip.title = this._t('chip.toggle', { series: label });
             const lbl = this._chipLabelEls && this._chipLabelEls[track.key];
             if (lbl) lbl.textContent = label;
+        }
+        this._applyChipText();
+    }
+
+    // Wording of the view and reset chips, in the current language.
+    _applyChipText() {
+        for (const v of VIEWS) {
+            const chip = this._viewEls && this._viewEls[v.id];
+            if (!chip) continue;
+            const title = this._t(`view.${v.id}.title`);
+            chip.title = title;
+            chip.setAttribute('aria-label', title);
+            // Text when there is no icon (and in the dev harnesses, outside HA).
+            if (!chip.querySelector('ha-icon')) chip.textContent = this._t(`view.${v.id}.label`);
+        }
+        if (this._resetChipEl) {
+            this._resetChipEl.textContent = '⟲ ' + this._t('chip.live');
+            this._resetChipEl.title = this._t('chip.live_title');
         }
     }
 
@@ -1653,15 +1833,12 @@ class EmfitVitalsCard extends HTMLElement {
         for (const v of VIEWS) {
             const chip = document.createElement('span');
             chip.className = 'evc-chip view';
-            chip.title = v.title;
-            chip.setAttribute('aria-label', v.title);
-            // Text when ha-icon isn't there (the dev harnesses run outside HA).
+            // Text when ha-icon isn't there (the dev harnesses run outside HA);
+            // _applyChipText fills it in, with the tooltip.
             if (v.icon && customElements.get('ha-icon')) {
                 const ic = document.createElement('ha-icon');
                 ic.setAttribute('icon', v.icon);
                 chip.appendChild(ic);
-            } else {
-                chip.textContent = v.label;
             }
             chip.addEventListener('click', () => {
                 this._setView(v.id);
@@ -1678,13 +1855,12 @@ class EmfitVitalsCard extends HTMLElement {
         // preset, following live (same as double-click on the chart).
         const reset = document.createElement('span');
         reset.className = 'evc-chip reset';
-        reset.textContent = '⟲ Live';
-        reset.title = 'Return to the live view (the selected window, following new readings)';
         reset.addEventListener('click', () => {
             if (this._chart) this._chart.resetZoom();
         });
         this._resetChipEl = reset;
         this._chipsEl.appendChild(reset);
+        this._applyChipText();
     }
 
     _syncChips() {
@@ -1722,17 +1898,15 @@ class EmfitVitalsCard extends HTMLElement {
     // empty bed has no vitals), so say that instead of sounding disconnected.
     _emptyStatus() {
         const p = this._store.getRawData('emfit')?.presence;
-        if (!p) return 'Connected — waiting for Emfit data…';
-        if (p.isPresent) return 'In bed — waiting for the first readings…';
-        let since = '';
-        if (p.fromMs) {
-            const d = new Date(p.fromMs);
-            const sameDay = d.toDateString() === new Date().toDateString();
-            since = ' since ' + (sameDay
-                ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-                : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
-        }
-        return `Not in bed${since} — vitals appear when someone lies down`;
+        if (!p) return this._t('status.waiting');
+        if (p.isPresent) return this._t('status.in_bed_waiting');
+        if (!p.fromMs) return this._t('status.not_in_bed');
+        const d = new Date(p.fromMs);
+        const sameDay = d.toDateString() === new Date().toDateString();
+        const time = sameDay
+            ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+            : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        return this._t('status.not_in_bed_since', { time });
     }
 
     _refreshStatus() {
@@ -1810,7 +1984,7 @@ class EmfitVitalsCard extends HTMLElement {
             wrapEl: this._wrapEl,
             store: this._store,
             host: this,
-            tokens: this._tokens || resolveTokens(this._config.theme, this, this._isDark()),
+            tokens: this._tokens || resolveTokens(this._config.theme, this, this._isDark(), this._lang),
             getFollowSpanMs: () => this._followSpanMs(),
             getFollowRange: (ctx) => this._followRange(ctx),
             onUserZoom: null,
@@ -1838,7 +2012,7 @@ class EmfitVitalsCard extends HTMLElement {
     async _initialFetch() {
         if (this._fetchInFlight || !this._hass) return;
         this._fetchInFlight = true;
-        this._setStatus('Loading Emfit history…');
+        this._setStatus(this._t('status.loading'));
         try {
             const msg = this._historyMsg();
             const resp = await this._hass.connection.sendMessagePromise(msg);
@@ -1853,8 +2027,7 @@ class EmfitVitalsCard extends HTMLElement {
         } catch (err) {
             console.error('[emfit-vitals-card] history fetch failed', err);
             this._setStatus(
-                'emfit_qs/history failed — is the emfit_qs integration loaded? (' +
-                (err?.message || err?.code || 'error') + ')',
+                this._t('status.history_failed', { error: err?.message || err?.code || 'error' }),
                 true
             );
         } finally {
@@ -1941,84 +2114,30 @@ class EmfitVitalsCard extends HTMLElement {
 // Reachable only on STORAGE-mode dashboards. A YAML-mode dashboard has no card
 // dialog at all, by design: HA will not rewrite a file it did not author.
 
-const EDITOR_SCHEMA = [
-    { name: 'title', selector: { text: {} } },
-    {
-        name: 'hours',
-        selector: {
-            number: { min: 1, max: 48, step: 1, mode: 'slider', unit_of_measurement: 'h' },
-        },
-    },
-    {
-        name: 'default_view',
-        selector: {
-            select: {
-                mode: 'dropdown',
-                options: [
-                    { value: 'period', label: 'Presence period (the current stretch in bed)' },
-                    { value: '10m', label: 'Last 10 minutes' },
-                    { value: '1h', label: 'Last hour' },
-                    { value: 'hours', label: 'History window (the hours setting)' },
-                ],
+// Built per language: `t` is (key) => text from EMFIT_I18N.
+const editorSchema = (t) => {
+    const options = (group, values) => values.map(value => ({ value, label: t(`editor.option.${group}.${value}`) }));
+    const dropdown = (name, group, values) => ({
+        name, selector: { select: { mode: 'dropdown', options: options(group, values) } },
+    });
+    return [
+        { name: 'title', selector: { text: {} } },
+        {
+            name: 'hours',
+            selector: {
+                number: { min: 1, max: 48, step: 1, mode: 'slider', unit_of_measurement: 'h' },
             },
         },
-    },
-    {
-        name: 'value_size',
-        selector: {
-            select: {
-                mode: 'dropdown',
-                options: [
-                    { value: 'small', label: 'Small — value inline on the legend chips' },
-                    { value: 'large', label: 'Large — readout tiles' },
-                ],
-            },
-        },
-    },
-    {
-        name: 'theme',
-        selector: {
-            select: {
-                mode: 'dropdown',
-                options: [
-                    { value: 'ha', label: 'Home Assistant — match the dashboard' },
-                    { value: 'emfit', label: 'Emfit — qs2 palette and wording' },
-                ],
-            },
-        },
-    },
-    {
-        name: 'source',
-        selector: {
-            select: {
-                mode: 'dropdown',
-                options: [
-                    { value: 'auto', label: 'Automatic — best available' },
-                    { value: 'cloud', label: 'Emfit cloud only' },
-                    { value: 'local', label: 'Local push only' },
-                ],
-            },
-        },
-    },
-    { name: 'entry_id', selector: { text: {} } },
-];
-
-const EDITOR_LABELS = {
-    title: 'Title',
-    hours: 'History window',
-    default_view: 'Default view',
-    value_size: 'Live value size',
-    theme: 'Theme',
-    source: 'Data source',
-    entry_id: 'Config entry ID',
+        dropdown('default_view', 'view', ['period', '10m', '1h', 'hours']),
+        dropdown('value_size', 'size', ['small', 'large']),
+        dropdown('theme', 'theme', ['ha', 'emfit']),
+        dropdown('source', 'source', ['auto', 'cloud', 'local']),
+        { name: 'entry_id', selector: { text: {} } },
+    ];
 };
 
-const EDITOR_HELPERS = {
-    hours: "Capped by the integration's history buffer (set in the integration options). Also the presence-period view's fallback when the buffer has no time in bed.",
-    default_view: 'What the chart shows when it opens. The chips beside the chart switch views at any time.',
-    source: 'Only matters when the integration uses both the cloud and local push. Automatic shows the cloud\'s denser history and fills its gaps with local readings.',
-    entry_id: 'Leave blank unless the account has more than one Emfit device.',
-};
+// Fields with a line of help under them (`editor.help.<name>`).
+const EDITOR_HELP = new Set(['hours', 'default_view', 'source', 'entry_id']);
 
 const EDITOR_DEFAULTS = { hours: 3, default_view: 'period', value_size: 'small', theme: 'ha', source: 'auto' };
 
@@ -2036,8 +2155,18 @@ class EmfitVitalsCardEditor extends HTMLElement {
     }
 
     set hass(hass) {
+        const prevLang = this._lang;
         this._hass = hass;
+        this._lang = emfitLang(hass);
+        const relabel = () => {
+            if (this._form) this._form.schema = editorSchema((k) => emfitT(this._lang, k));
+        };
         if (this._form) this._form.hass = hass;
+        if (this._lang !== prevLang) {
+            relabel();
+            const lang = this._lang;
+            emfitLoadLang(hass, lang).then((ok) => { if (ok && this._lang === lang) relabel(); });
+        }
     }
 
     get hass() { return this._hass; }
@@ -2045,12 +2174,12 @@ class EmfitVitalsCardEditor extends HTMLElement {
     _render() {
         if (!this._form) {
             this._form = document.createElement('ha-form');
-            this._form.computeLabel = (s) => EDITOR_LABELS[s.name] || s.name;
-            this._form.computeHelper = (s) => EDITOR_HELPERS[s.name] || '';
+            this._form.computeLabel = (s) => emfitT(this._lang, `editor.label.${s.name}`);
+            this._form.computeHelper = (s) => (EDITOR_HELP.has(s.name) ? emfitT(this._lang, `editor.help.${s.name}`) : '');
             this._form.addEventListener('value-changed', (ev) => this._onChange(ev));
             this.appendChild(this._form);
         }
-        this._form.schema = EDITOR_SCHEMA;
+        this._form.schema = editorSchema((k) => emfitT(this._lang, k));
         if (this._hass) this._form.hass = this._hass;
         // Seed the effective defaults so the form shows what the card is
         // actually doing rather than blank fields.
@@ -2083,6 +2212,9 @@ class EmfitVitalsCardEditor extends HTMLElement {
 //   entry_id: <config-entry id>   # optional; omit = the first Emfit entry
 
 async function emfitBuildSleepView(config, hass) {
+    const lang = emfitLang(hass);
+    await emfitLoadLang(hass, lang);
+    const t = (key) => emfitT(lang, key);
     const msg = { type: 'emfit_qs/entities' };
     if (config && config.entry_id) msg.entry_id = config.entry_id;
     let res;
@@ -2090,10 +2222,10 @@ async function emfitBuildSleepView(config, hass) {
         res = await hass.callWS(msg);
     } catch (err) {
         return {
-            title: 'Sleep', path: 'sleep', icon: 'mdi:bed', type: 'sections',
+            title: t('dash.title'), path: 'sleep', icon: 'mdi:bed', type: 'sections',
             sections: [{ type: 'grid', cards: [{
                 type: 'markdown',
-                content: 'No EMFIT QS integration found. Add it under **Settings → Devices & services**, then reload this page.',
+                content: t('dash.no_integration'),
             }] }],
         };
     }
@@ -2129,17 +2261,17 @@ async function emfitBuildSleepView(config, hass) {
     const R = (k) => `sleep_report_${k}`;
     const hasReports = Object.keys(E).some((k) => k.startsWith('sleep_report_'));
 
-    const now = section('Right now', 'mdi:bed-outline', [
-        tile('bed_presence', 'In bed'),
-        tile('sleep_state', 'Sleep state'),
-        gauge('heart_rate', 'Heart rate', 30, 120),
-        gauge('respiratory_rate', 'Breathing', 0, 30),
-        tile('rmssd', 'HRV (RMSSD)'),
+    const now = section(t('dash.now.heading'), 'mdi:bed-outline', [
+        tile('bed_presence', t('dash.now.in_bed')),
+        tile('sleep_state', t('dash.now.sleep_state')),
+        gauge('heart_rate', t('dash.now.heart_rate'), 30, 120),
+        gauge('respiratory_rate', t('dash.now.breathing'), 0, 30),
+        tile('rmssd', t('dash.now.hrv')),
         { type: 'custom:emfit-vitals-card', entry_id: entryId, theme: 'emfit', value_size: 'large',
           default_view: 'period', grid_options: full },
     ]);
-    const report = hasReports ? section('Latest sleep report', 'mdi:file-chart-outline', [
-        { type: 'button', name: 'Fetch latest report', icon: 'mdi:cloud-download-outline',
+    const report = hasReports ? section(t('dash.report.heading'), 'mdi:file-chart-outline', [
+        { type: 'button', name: t('dash.report.fetch'), icon: 'mdi:cloud-download-outline',
           tap_action: { action: 'perform-action', perform_action: 'emfit_qs.fetch_sleep_report',
                         data: { config_entry_id: entryId } },
           grid_options: { columns: 'full', rows: 1 } },
@@ -2147,38 +2279,36 @@ async function emfitBuildSleepView(config, hass) {
         // stages or time asleep, and efficiency / morning HRV sent as 0.
         (E[R('sleep_score')] && E[R('time_in_bed_duration')]) ? {
             type: 'markdown', grid_options: full,
-            content: "Emfit didn't analyse this period's sleep (too short or too broken up), "
-                + 'so there is no score, time asleep or sleep stages. Efficiency and morning HRV '
-                + 'of 0 in such a period mean "not computed", not measured zeros.',
+            content: t('dash.report.not_analysed'),
             visibility: [
                 { condition: 'state', entity: E[R('sleep_score')], state: ['unknown'] },
                 { condition: 'state', entity: E[R('time_in_bed_duration')], state_not: ['unknown', 'unavailable'] },
             ],
         } : null,
-        tile(R('sleep_score'), 'Sleep score'),
-        tile(R('sleep_duration'), 'Asleep'),
-        tile(R('time_in_bed_duration'), 'In bed'),
-        tile(R('sleep_efficiency'), 'Efficiency'),
-        tile(R('sleep_onset_duration'), 'Fell asleep in'),
-        tile(R('sleep_awakenings'), 'Awakenings'),
-        tile(R('bed_exit_count'), 'Bed exits'),
-        tile(R('tossnturn_count'), 'Tosses and turns'),
-        entitiesCard('Sleep stages', [
-            [R('sleep_class_light_duration'), 'Light'], [R('sleep_class_deep_duration'), 'Deep'],
-            [R('sleep_class_rem_duration'), 'REM'], [R('sleep_class_awake_duration'), 'Awake']]),
-        entitiesCard('Overnight', [
-            [R('measured_hr_avg'), 'Heart rate, average'], [R('measured_hr_min'), 'Heart rate, lowest'],
-            [R('measured_rr_avg'), 'Breathing, average'], [R('measured_rmssd_avg'), 'HRV (RMSSD), average'],
-            [R('hrv_rmssd_morning'), 'HRV (RMSSD), morning'], [R('hrv_rmssd_evening'), 'HRV (RMSSD), evening']]),
+        tile(R('sleep_score'), t('dash.report.sleep_score')),
+        tile(R('sleep_duration'), t('dash.report.asleep')),
+        tile(R('time_in_bed_duration'), t('dash.report.time_in_bed')),
+        tile(R('sleep_efficiency'), t('dash.report.efficiency')),
+        tile(R('sleep_onset_duration'), t('dash.report.fell_asleep_in')),
+        tile(R('sleep_awakenings'), t('dash.report.awakenings')),
+        tile(R('bed_exit_count'), t('dash.report.bed_exits')),
+        tile(R('tossnturn_count'), t('dash.report.tosses_and_turns')),
+        entitiesCard(t('dash.report.stages'), [
+            [R('sleep_class_light_duration'), t('dash.report.stage_light')], [R('sleep_class_deep_duration'), t('dash.report.stage_deep')],
+            [R('sleep_class_rem_duration'), t('dash.report.stage_rem')], [R('sleep_class_awake_duration'), t('dash.report.stage_awake')]]),
+        entitiesCard(t('dash.report.overnight'), [
+            [R('measured_hr_avg'), t('dash.report.hr_avg')], [R('measured_hr_min'), t('dash.report.hr_min')],
+            [R('measured_rr_avg'), t('dash.report.rr_avg')], [R('measured_rmssd_avg'), t('dash.report.rmssd_avg')],
+            [R('hrv_rmssd_morning'), t('dash.report.rmssd_morning')], [R('hrv_rmssd_evening'), t('dash.report.rmssd_evening')]]),
     ], E[R('sleep_score')] ? [{ type: 'entity', entity: E[R('sleep_score')], show_state: true }] : null) : null;
-    const trends = hasReports ? section('Last 30 days', 'mdi:chart-line', [
-        graph('Sleep score', [[R('sleep_score'), 'Score']]),
-        graph('Time asleep', [[R('sleep_duration'), 'Asleep'], [R('time_in_bed_duration'), 'In bed']]),
-        graph('Overnight heart rate and HRV', [[R('measured_hr_avg'), 'Heart rate'], [R('measured_rmssd_avg'), 'HRV (RMSSD)']]),
+    const trends = hasReports ? section(t('dash.trends.heading'), 'mdi:chart-line', [
+        graph(t('dash.trends.score_title'), [[R('sleep_score'), t('dash.trends.score')]]),
+        graph(t('dash.trends.asleep_title'), [[R('sleep_duration'), t('dash.trends.asleep')], [R('time_in_bed_duration'), t('dash.trends.time_in_bed')]]),
+        graph(t('dash.trends.hr_hrv_title'), [[R('measured_hr_avg'), t('dash.trends.hr')], [R('measured_rmssd_avg'), t('dash.trends.hrv')]]),
     ]) : null;
 
     return {
-        title: 'Sleep', path: 'sleep', icon: 'mdi:bed', type: 'sections', max_columns: 3,
+        title: t('dash.title'), path: 'sleep', icon: 'mdi:bed', type: 'sections', max_columns: 3,
         sections: [now, report, trends].filter(Boolean),
     };
 }
@@ -2191,7 +2321,8 @@ class EmfitQsViewStrategy extends HTMLElement {
 
 class EmfitQsDashboardStrategy extends HTMLElement {
     static async generate(config, hass) {
-        return { title: 'Sleep', views: [await emfitBuildSleepView(config, hass)] };
+        const view = await emfitBuildSleepView(config, hass); // loads the language
+        return { title: emfitT(emfitLang(hass), 'dash.title'), views: [view] };
     }
 }
 

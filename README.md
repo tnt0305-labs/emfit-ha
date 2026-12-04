@@ -255,6 +255,12 @@ Permission to use the EMFIT name and logo is limited to this specific community 
 
 This branding permission does not modify the rights granted under the applicable software licence.
 
+## Credits
+
+- [Tomas Blomberg](https://github.com/tomasblomberg): cloud sleep reports
+  (the 41 report sensors and their archive), and the review of the Finnish
+  translation.
+
 ## License
 
 MIT — see [LICENSE](LICENSE). The bundled uPlot is also MIT

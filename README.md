@@ -171,10 +171,11 @@ build automations on these entities:
   the effect has not been measured.)
 - **While nobody is on the mat, the cloud's data endpoint answers HTTP 400.**
   The `monitor/{device}/since/…` call returns `400 Incorrect params` for the
-  whole time the bed is empty (one device, one week: 311 such errors, roughly one per
-  empty-bed stretch). Before v0.2.0 that turned every empty bed into
+  whole time the bed is empty. Before v0.2.0 that turned every empty bed into
   *unavailable* entities; now the integration reads presence first and treats
-  that 400 as "no session" (buffer kept, presence off).
+  that 400 as "no session" (buffer kept, presence off), and after the first
+  one asks for data only every 10 minutes until the mat reports someone present
+  again.
 - **The buffer is in memory.** A Home Assistant restart refetches the whole
   history window from the cloud (chunky at 24–48 h).
 

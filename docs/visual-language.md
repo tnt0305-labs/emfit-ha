@@ -5,11 +5,11 @@ All values below were read from **computed styles** on
 screenshot. Purpose: let this card offer an optional Emfit-native look so the
 prototype reads as part of the same product family.
 
-**Scope limit — deliberate:** match the *visual language* (palette, type,
-terminology, tile anatomy). Do **not** bundle the EMFIT wordmark or logo; those
-are trademarks and shipping them in an unblessed community card is what turns a
-gift into a problem. Until Emfit says otherwise the card should also carry a
-quiet "unofficial / community build" line.
+**Scope limit — deliberate:** the card's `emfit` theme matches the *visual
+language* only (palette, type, terminology, tile anatomy). The EMFIT name and
+logo are used in this project with Emfit Ltd's permission, on the terms in the
+README's *Project Status and Disclaimer*; the card is named
+"EMFIT QS Vitals Card (Community)" in the card picker.
 
 ## Theme mechanism
 

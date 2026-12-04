@@ -24,7 +24,7 @@
  *   hours: 3                      # optional visible window (capped at server windowMs)
  *   default_view: period          # optional period | 10m | 1h | hours (chips switch it)
  *   source: auto                  # optional auto | cloud | local (integration with both feeds)
- *   title: Emfit Vitals           # optional
+ *   title: EMFIT QS Vitals        # optional
  */
 
 /*!

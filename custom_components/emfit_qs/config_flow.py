@@ -401,8 +401,8 @@ class EmfitQsOptionsFlow(OptionsFlow):
                 )
                 persistent_notification.async_create(
                     self.hass,
-                    "Local push is on. On the controller's REST API page "
-                    "(http://[controller IP]/sleep_config.html) set Server URL to "
+                    "Local push is on. On the Emfit device's REST API page "
+                    "(http://[Emfit device IP]/sleep_config.html) set Server URL to "
                     f"`{webhook_url(self.hass, new[CONF_WEBHOOK_ID])}`, leave Use "
                     "HTTPS off, save, and press Refresh status.",
                     title="Emfit QS local push",

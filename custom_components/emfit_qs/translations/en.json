@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "EMFIT QS Community",
-        "description": "Choose where Home Assistant gets its data. Local push is set up in the controller's REST API settings. The cloud also provides heart rate variability (HRV) and fills in the history after a Home Assistant restart.",
+        "description": "Choose where Home Assistant gets its data. Local push is set up in the Emfit device's REST API settings. The cloud also provides heart rate variability (HRV) and fills in the history after a Home Assistant restart.",
         "menu_options": {
           "cloud": "Emfit cloud",
           "both": "Emfit cloud and local push",
@@ -46,7 +46,7 @@
       },
       "local": {
         "title": "Emfit QS local push",
-        "description": "The controller will POST each reading to Home Assistant. Enter its serial number. A token is optional: if you set one, give the controller the same value as a Bearer token or a custom header.",
+        "description": "The Emfit device will POST each reading to Home Assistant. Enter its serial number. A token is optional: if you set one, give the device the same value as a Bearer token or a custom header.",
         "data": {
           "serial_number": "Serial number",
           "token": "Token (optional)"
@@ -61,25 +61,25 @@
       },
       "discovery_confirm": {
         "title": "Emfit QS found",
-        "description": "Found Emfit QS **{serial}** at {host} (firmware {fw}).\n\nSubmit, and Home Assistant sets the mat to send its readings here, with a private token so only this mat is accepted. Nothing to copy or type. This replaces any push target already set on the mat; the Emfit app keeps working."
+        "description": "Found Emfit QS **{serial}** at {host} (firmware {fw}).\n\nSubmit, and Home Assistant sets the Emfit device to send its readings here, with a private token so only this device is accepted. Nothing to copy or type. This replaces any push target already set on the device; the Emfit app keeps working."
       }
     },
     "create_entry": {
-      "local": "Now open the controller's REST API page at `http://[controller IP]/sleep_config.html` and set Server URL to:\n\n{webhook_url}\n\nleave Use HTTPS off, save, and press Refresh status: it should say OK. If the URL above uses a host name, try Home Assistant's IP address instead. The URL is also shown in this entry's options."
+      "local": "Now open the Emfit device's REST API page at `http://[Emfit device IP]/sleep_config.html` and set Server URL to:\n\n{webhook_url}\n\nleave Use HTTPS off, save, and press Refresh status: it should say OK. If the URL above uses a host name, try Home Assistant's IP address instead. The URL is also shown in this entry's options."
     },
     "error": {
       "invalid_auth": "Incorrect email or password.",
       "cannot_connect": "Could not reach the Emfit cloud.",
       "invalid_device": "Logged in, but that device ID was not accepted.",
-      "mat_unreachable": "Couldn't reach the mat. Check that it is on the network.",
-      "mat_rejected": "The mat refused the new settings.",
-      "mat_cannot_reach_ha": "The mat saved the settings but can't reach Home Assistant. Check that Home Assistant's local address (Settings → System → Network) is one the mat can reach.",
+      "mat_unreachable": "Couldn't reach the Emfit device. Check that it is on the network.",
+      "mat_rejected": "The Emfit device refused the new settings.",
+      "mat_cannot_reach_ha": "The Emfit device saved the settings but can't reach Home Assistant. Check that Home Assistant's local address (Settings → System → Network) is one the device can reach.",
       "no_internal_url": "Home Assistant doesn't know its own local address. Set it under Settings → System → Network, then try again."
     },
     "abort": {
       "already_configured": "This Emfit device is already configured.",
       "reauth_successful": "Re-authentication successful.",
-      "not_emfit": "This device didn't identify itself as an Emfit mat."
+      "not_emfit": "This device didn't identify itself as an Emfit device."
     },
     "flow_title": "{name}"
   },
@@ -87,12 +87,12 @@
     "step": {
       "init": {
         "title": "Emfit QS options",
-        "description": "Local push URL for the controller: {webhook_url}",
+        "description": "Local push URL for the Emfit device: {webhook_url}",
         "data": {
           "poll_interval": "Cloud poll interval (seconds)",
           "buffer_hours": "History buffer (hours)",
-          "local_push": "Also use local push from the controller",
-          "serial_number": "Controller serial number (needed to turn on local push)",
+          "local_push": "Also use local push from the Emfit device",
+          "serial_number": "Emfit device serial number (needed to turn on local push)",
           "token": "Local push token (optional)",
           "stale_seconds": "Local push timeout (seconds)",
           "report_retention_days": "Keep archived cloud sleep reports for (days; 0 = forever)"
@@ -103,7 +103,7 @@
       }
     },
     "error": {
-      "serial_required": "Enter the controller's serial number to turn on local push."
+      "serial_required": "Enter the Emfit device's serial number to turn on local push."
     }
   },
   "entity": {

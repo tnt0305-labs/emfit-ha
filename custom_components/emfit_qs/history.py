@@ -336,16 +336,35 @@ async def async_import_report_statistics(hass: HomeAssistant, device_id: str) ->
         statistics_during_period, hass, datetime(2000, 1, 1, tzinfo=timezone.utc), None,
         set(meta), "hour", None, {"mean"},
     )
-    now = time.time()
-    first = {sid: (r[0]["start"] if r else now) for sid, r in rows.items()}
+    # Never write into the current hour: HA's own first row may land there.
+    now = (time.time() // 3600) * 3600
+    first = {sid: min(r[0]["start"], now) if r else now for sid, r in rows.items()}
     periods = await hass.async_add_executor_job(
         archived_period_values, hass.config.config_dir, device_id
     )
+    # A sensor that has only ever been unknown (the latest period lacked that
+    # field, e.g. no sleep score) has no metadata yet; HA creates it at the
+    # first numeric state. Give such sensors metadata shaped like a sibling's
+    # (same HA version, same fields) with their own ID, name and unit, so a
+    # fresh install's trends are complete from the start.
+    template = dict(next(iter(meta.values()))[1])
 
     written = 0
     for key, (eid, divisor, decimals) in conv.items():
         if eid not in meta:
-            continue
+            state = hass.states.get(eid)
+            if state is None:
+                continue
+            md = dict(template)
+            md["statistic_id"] = eid
+            md["name"] = None
+            unit = state.attributes.get("unit_of_measurement")
+            md["unit_of_measurement"] = unit
+            if "unit_class" in md:  # newer HA: copy from a sibling with the same unit
+                md["unit_class"] = next(
+                    (m[1].get("unit_class") for m in meta.values()
+                     if m[1].get("unit_of_measurement") == unit), None)
+            meta[eid] = (0, md)
         cutoff = first.get(eid, now)
         per_hour: dict[datetime, list[float]] = {}
         for end, values in periods:

@@ -37,16 +37,25 @@ four `measured_*` metrics, but responses in December 2026 carry only
 `measured_activity_avg`. Emfit's documentation does not cover these cloud
 fields, so this may be a change on Emfit's side.
 
-**Short or broken-up periods have no sleep analysis.** For some periods
-Emfit sends time in bed, bed exits, heart rate and HRV but no sleep score,
-time asleep, sleep stages, time to fall asleep or awakenings. In the author's
-data this happened to every period with under about two hours in bed and
-many bed exits (4 of 40 periods), and to no longer one. Those sensors show
-`unknown`. In the same periods Emfit sends **sleep efficiency 0** and can
-send **morning HRV (RMSSD) 0**; the integration passes both through
-unchanged, but read them as "not computed", not as measured zeros. They also
-appear as zeros on trend graphs. The bundled dashboard shows a note when the
-latest report is one of these.
+**Some periods come without a sleep analysis.** For some periods Emfit
+sends time in bed, bed exits and heart rate but no sleep score, time asleep,
+sleep stages, time to fall asleep or awakenings. Those sensors show
+`unknown`. Two cases have been seen in the author's data:
+
+- **Short, broken-up periods.** Every period with under about two hours in
+  bed and many bed exits (4 of 40 periods).
+- **A report fetched soon after the period ended.** A full night (8 hours in
+  bed), fetched a few minutes after it ended, came back with a score and
+  stages but with every HRV (RMSSD) value 0. The same period then grew by a
+  few minutes, and the next fetch returned it with no sleep analysis at all.
+  This looks like a period Emfit had not finished processing. Fetching again
+  later may return the analysis; that has not been confirmed.
+
+In these reports Emfit sends **sleep efficiency 0** and can send **HRV
+(RMSSD) values of 0** (average, morning, evening); the integration passes
+them through unchanged, but read them as "not computed", not as measured
+zeros. They also appear as zeros on trend graphs. The bundled dashboard
+shows a note when the latest report has no sleep analysis.
 
 ## Fetch a report
 

@@ -143,7 +143,7 @@ const EMFIT_I18N_EN = {
     "dash.now.hrv": "HRV (RMSSD)",
     "dash.report.heading": "Latest sleep report",
     "dash.report.fetch": "Fetch latest report",
-    "dash.report.not_analysed": "Emfit didn't analyse this period's sleep (too short or too broken up), so there is no score, time asleep or sleep stages. Efficiency and morning HRV of 0 in such a period mean \"not computed\", not measured zeros.",
+    "dash.report.not_analysed": "Emfit sent this period without a sleep analysis, so there is no score, time asleep or sleep stages. This happens when a period is very short or broken up, and it can also happen when the report is fetched soon after the period ends; fetching again later may bring the analysis. Efficiency and HRV values of 0 in a report mean \"not computed\", not measured zeros.",
     "dash.report.sleep_score": "Sleep score",
     "dash.report.asleep": "Asleep",
     "dash.report.time_in_bed": "In bed",
@@ -2275,8 +2275,9 @@ async function emfitBuildSleepView(config, hass) {
           tap_action: { action: 'perform-action', perform_action: 'emfit_qs.fetch_sleep_report',
                         data: { config_entry_id: entryId } },
           grid_options: { columns: 'full', rows: 1 } },
-        // Emfit skips sleep analysis for short or broken-up periods: no score,
-        // stages or time asleep, and efficiency / morning HRV sent as 0.
+        // Emfit sends some periods without a sleep analysis (short or broken-up
+        // ones, and ones fetched soon after they end): no score, stages or time
+        // asleep, and efficiency / HRV sent as 0.
         (E[R('sleep_score')] && E[R('time_in_bed_duration')]) ? {
             type: 'markdown', grid_options: full,
             content: t('dash.report.not_analysed'),

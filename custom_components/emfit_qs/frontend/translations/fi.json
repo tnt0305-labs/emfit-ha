@@ -58,7 +58,7 @@
   "dash.now.hrv": "HRV (RMSSD)",
   "dash.report.heading": "Viimeisin uniraportti",
   "dash.report.fetch": "Hae viimeisin raportti",
-  "dash.report.not_analysed": "Emfit ei analysoinut tämän jakson unta, koska uni jäi liian lyhyeksi tai oli liian katkonaista. Siksi raportista puuttuvat unipisteet, unen kesto ja univaiheet. Jos tehokkuuden tai aamun HRV:n kohdalla näkyy nolla, se tarkoittaa, että arvoa ei laskettu.",
+  "dash.report.not_analysed": "Emfit lähetti tämän jakson tiedot ilman unianalyysiä, joten raportista puuttuvat unipisteet, unen kesto ja univaiheet. Näin käy, jos jakso on hyvin lyhyt tai katkonainen. Analyysi voi puuttua myös silloin, kun raportti haetaan heti jakson päätyttyä. Jos haet raportin myöhemmin uudelleen, analyysi saattaa olla mukana. Jos tehokkuuden tai HRV:n kohdalla näkyy nolla, se tarkoittaa, että arvoa ei ole laskettu, eivätkä ne ole mitattuja nollia.",
   "dash.report.sleep_score": "Unipisteet",
   "dash.report.asleep": "Unen kesto",
   "dash.report.time_in_bed": "Aika sängyssä",

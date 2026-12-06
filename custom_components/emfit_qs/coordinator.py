@@ -379,6 +379,7 @@ class EmfitQsCoordinator(DataUpdateCoordinator[None]):
         since_ms: int | None = None,
         source: str = "auto",
         bed_since_ms: int | None = None,
+        hrv_since_ms: int | None = None,
     ) -> dict[str, Any]:
         """Card payload. `source`: auto | cloud | local.
 
@@ -387,11 +388,17 @@ class EmfitQsCoordinator(DataUpdateCoordinator[None]):
         its own cursor: while the bed is empty there are no vitals, so the
         vitals cursor would stand still and resend hours of samples.
 
+        `hrv` has its own cursor too, hrv_since_ms: Emfit publishes an HRV
+        epoch minutes after the time it is stamped with, so by then the
+        vitals cursor is already past it and would skip it. Without
+        hrv_since_ms (older cards) the vitals cursor is used.
+
         auto with both feeds: cloud points + local fill (confirmed), and local
         readings past the newest cloud point (provisional). Provisional points
         are always sent in full, whatever since_ms says, and the card replaces
         its provisional tail with them on every fetch."""
         floor = since_ms or 0
+        hrv_floor = floor if hrv_since_ms is None else hrv_since_ms
         cloud = self._points if self.has_cloud else {}
         local = self.local.points if self.local else {}
         # Branch on which feeds are CONFIGURED, not on which happen to hold
@@ -422,7 +429,9 @@ class EmfitQsCoordinator(DataUpdateCoordinator[None]):
             if self.local and source != "cloud"
             else [],
             "hrv": [
-                {"t": t, **v} for t, v in sorted(self._hrv.items()) if t > floor
+                {"t": t, **v}
+                for t, v in sorted(self._hrv.items())
+                if t > hrv_floor
             ]
             if source != "local"
             else [],

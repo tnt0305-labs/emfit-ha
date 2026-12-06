@@ -337,6 +337,8 @@ const TRACKS = [
 // uPlot scale a series is plotted against.
 const SHARED_VITALS_SCALE = 'vitals';
 const SHARED_VITALS_KEYS = new Set(['hr', 'rmssd']);
+// How far before the newest HRV epoch held each refresh asks again (ms).
+const HRV_REFETCH_MS = 600e3;
 const plotScaleFor = t =>
     (SHARED_VITALS_KEYS.has(t.key) ? SHARED_VITALS_SCALE : t.scale);
 
@@ -515,6 +517,14 @@ function createMiniStore() {
             return sourceId === 'emfit' ? emfit : null;
         },
 
+        // The hrv_since_ms cursor (unix ms), or null. Emfit publishes an HRV
+        // epoch minutes after the time it is stamped with, and can fill in
+        // an older one later still, so ask again from a little before the
+        // newest epoch held; ingest() ignores the ones already here.
+        hrvCursorT() {
+            return emfit.hrv.length ? emfit.hrv[emfit.hrv.length - 1].x - HRV_REFETCH_MS : null;
+        },
+
         // Newest in_bed sample (unix ms), or null: the bed_since_ms cursor.
         newestBedT() {
             return emfit.bed.length ? emfit.bed[emfit.bed.length - 1].x : null;
@@ -565,14 +575,19 @@ function createMiniStore() {
                 nextProv[k].some((pt, i) => pt.x !== prov[k][i].x || pt.y !== prov[k][i].y));
             prov = nextProv;
             const newHrv = [];
+            const heldHrv = new Map(emfit.hrv.map(e => [e.x, e]));
             for (const h of hrv) {
                 if (h == null || h.t == null) continue;
-                newHrv.push({
+                const e = {
                     x: h.t,
                     rmssd: h.rmssd ?? null,
                     lfHf:  h.lfHf  ?? null,
                     hfPct: h.hfPct ?? null,
-                });
+                };
+                // The HRV cursor overlaps on purpose: keep only what differs.
+                const held = heldHrv.get(e.x);
+                if (held && held.rmssd === e.rmssd && held.lfHf === e.lfHf && held.hfPct === e.hfPct) continue;
+                newHrv.push(e);
             }
 
             const newBed = [];
@@ -2053,6 +2068,8 @@ class EmfitVitalsCard extends HTMLElement {
             if (newest != null) msg.since_ms = newest;
             const newestBed = this._store.newestBedT();
             if (newestBed != null) msg.bed_since_ms = newestBed;
+            const hrvCursor = this._store.hrvCursorT();
+            if (hrvCursor != null) msg.hrv_since_ms = hrvCursor;
             const resp = await this._hass.connection.sendMessagePromise(msg);
             this._windowMs = resp?.windowMs || this._windowMs;
             if (!this._entryId && resp?.entryId) this._entryId = resp.entryId;
@@ -2684,9 +2701,20 @@ class EmfitSleepReportCard extends HTMLElement {
             // or bring the selected period into view when the selection moved
             // by something other than a click on the strip itself.
             if (this._scrollToSel || keepScroll == null) {
-                this._scrollToSel = false;
                 const target = selBox || strip.lastElementChild;
-                strip.scrollLeft = Math.max(0, target.offsetLeft - strip.clientWidth + target.offsetWidth + 40);
+                const place = (tries) => {
+                    if (!strip.isConnected) return;
+                    if (strip.clientWidth) {
+                        this._scrollToSel = false;
+                        strip.scrollLeft = Math.max(0, target.offsetLeft - strip.clientWidth + target.offsetWidth + 40);
+                    } else if (tries > 0) {
+                        // Not laid out yet (the dashboard is still building):
+                        // a scroll position set now would be lost.
+                        this._scrollToSel = true;
+                        requestAnimationFrame(() => place(tries - 1));
+                    }
+                };
+                place(120);
             } else {
                 strip.scrollLeft = keepScroll;
             }

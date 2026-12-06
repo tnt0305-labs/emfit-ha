@@ -61,6 +61,7 @@ def _coordinator(hass: HomeAssistant, connection, msg) -> Any | None:
         vol.Optional("since_ms"): int,
         vol.Optional("source", default="auto"): vol.In(["auto", "cloud", "local"]),
         vol.Optional("bed_since_ms"): int,
+        vol.Optional("hrv_since_ms"): int,
     }
 )
 @callback
@@ -73,7 +74,10 @@ def ws_history(
     if coordinator is None:
         return
     payload = coordinator.history_payload(
-        msg.get("since_ms"), msg["source"], msg.get("bed_since_ms")
+        msg.get("since_ms"),
+        msg["source"],
+        msg.get("bed_since_ms"),
+        msg.get("hrv_since_ms"),
     )
     payload["entryId"] = coordinator.entry.entry_id
     connection.send_result(msg["id"], payload)

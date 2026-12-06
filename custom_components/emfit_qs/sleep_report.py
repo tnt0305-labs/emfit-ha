@@ -577,3 +577,148 @@ def archived_period_values(config_dir: str, device_id: str) -> list[tuple[float,
         if key not in best or mtime > best[key][1]:
             best[key] = (float(end), mtime, values)
     return sorted((end, values) for end, _m, values in best.values())
+
+
+def validate_period_id(value: Any) -> str:
+    """Return a path-safe period identifier (it goes into a request URL)."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        raise ReportValidationError("Period ID must be a string or integer")
+    result = str(value)
+    if not _PERIOD_ID.fullmatch(result):
+        raise ReportValidationError("Period ID contains unsupported characters")
+    return result
+
+
+class PeriodIndex:
+    """Which periods exist, and which of them are in the archive.
+
+    Two sources, merged by period id:
+    - the archive: every capture's period id, start, end and sleep score
+      (the newest capture of a period wins);
+    - Emfit's own index of all periods (`navigation_data`), taken from the
+      most recently fetched capture that has one. Periods listed there but
+      not archived are the ones that can still be downloaded.
+
+    Reading a capture means decompressing it, so each file is read once and
+    remembered by name; `refresh` only reads files it has not seen. All
+    methods are synchronous and belong in the HA executor.
+    """
+
+    def __init__(self, config_dir: str, device_id: str) -> None:
+        self._device = validate_device_id(device_id)
+        self._root = Path(config_dir) / ARCHIVE_DIRECTORY / self._device
+        self._files: dict[str, dict[str, Any] | None] = {}
+
+    def refresh(self) -> None:
+        seen: set[str] = set()
+        try:
+            info = self._root.lstat()
+            if not stat.S_ISDIR(info.st_mode):
+                raise FileNotFoundError
+            entries = list(os.scandir(self._root))
+        except FileNotFoundError:
+            self._files = {}
+            return
+        for entry in entries:
+            if not _ARCHIVE_FILE.fullmatch(entry.name) or not entry.is_file(follow_symlinks=False):
+                continue
+            seen.add(entry.name)
+            if entry.name not in self._files:
+                self._files[entry.name] = self._read_meta(Path(entry.path))
+        for name in set(self._files) - seen:
+            del self._files[name]
+
+    def _read_meta(self, path: Path) -> dict[str, Any] | None:
+        try:
+            envelope = read_envelope(path)
+            mtime = path.lstat().st_mtime
+        except (ValueError, OSError, EOFError, UnicodeError):
+            return None
+        if not isinstance(envelope, dict):
+            return None
+        payload, source = envelope.get("response"), envelope.get("source")
+        if not isinstance(payload, dict) or not isinstance(source, dict):
+            return None
+        if source.get("device_id") != self._device:
+            return None
+        pid, start, end = payload.get("id"), payload.get("time_start"), payload.get("time_end")
+        if pid is None or not _safe_identity(pid) or not _is_number(start) or not _is_number(end):
+            return None
+        fetched = source.get("fetched_at_utc")
+        navigation = []
+        nav = payload.get("navigation_data")
+        if isinstance(nav, list):
+            for item in nav:
+                if not isinstance(item, dict):
+                    continue
+                nid, nfrom, nto = item.get("id"), item.get("from"), item.get("to")
+                if (nid is not None and _safe_identity(nid)
+                        and _is_number(nfrom) and _is_number(nto)):
+                    navigation.append((str(nid), float(nfrom), float(nto)))
+        score = payload.get("sleep_score")
+        return {
+            "id": str(pid), "from": float(start), "to": float(end),
+            "score": score if _is_number(score) else None,
+            "fetched": fetched if isinstance(fetched, str) else "",
+            "mtime": mtime, "path": path, "navigation": navigation,
+        }
+
+    def _best(self) -> dict[str, dict[str, Any]]:
+        """Newest capture per period id (by fetch time, then file time)."""
+        best: dict[str, dict[str, Any]] = {}
+        for meta in self._files.values():
+            if meta is None:
+                continue
+            cur = best.get(meta["id"])
+            if cur is None or (meta["fetched"], meta["mtime"]) > (cur["fetched"], cur["mtime"]):
+                best[meta["id"]] = meta
+        return best
+
+    def periods(self) -> list[dict[str, Any]]:
+        """Every known period, oldest first.
+
+        {"id", "from", "to" (epoch seconds), "archived", "score"}; score is
+        None for a period that is not archived or has no sleep analysis.
+        """
+        best = self._best()
+        # While a period is still growing, Emfit gives it a NEW id each time
+        # it is extended (seen 2026-12-05: three ids for one night, same
+        # start, later ends). Earlier captures then describe a period that no
+        # longer exists. Among archived periods with the same start, keep the
+        # most recently fetched one.
+        by_start: dict[float, dict[str, Any]] = {}
+        for meta in best.values():
+            cur = by_start.get(meta["from"])
+            if cur is None or (meta["fetched"], meta["mtime"]) > (cur["fetched"], cur["mtime"]):
+                by_start[meta["from"]] = meta
+        best = {meta["id"]: meta for meta in by_start.values()}
+        out: dict[str, dict[str, Any]] = {}
+        with_nav = [m for m in self._files.values() if m and m["navigation"]]
+        if with_nav:
+            newest = max(with_nav, key=lambda m: (m["fetched"], m["mtime"]))
+            for pid, start, end in newest["navigation"]:
+                out[pid] = {"id": pid, "from": start, "to": end, "archived": False, "score": None}
+        superseded = set(self._best()) - set(best)
+        for pid in superseded:
+            out.pop(pid, None)
+        for pid, meta in best.items():
+            out[pid] = {"id": pid, "from": meta["from"], "to": meta["to"],
+                        "archived": True, "score": meta["score"]}
+        return sorted(out.values(), key=lambda p: (p["to"], p["from"]))
+
+    def read(self, period_id: str) -> dict[str, Any] | None:
+        """The newest archived capture of one period, as prepare_report's
+        summary, or None when it is not archived or does not verify."""
+        meta = self._best().get(str(period_id))
+        if meta is None:
+            return None
+        path = meta["path"]
+        digest = _ARCHIVE_FILE.fullmatch(path.name).group(1)
+        try:
+            envelope = read_envelope(path)
+            payload = envelope["response"]
+            if hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest() != digest:
+                return None
+            return prepare_report(payload, self._device, envelope["source"]["fetched_at_utc"])
+        except (ValueError, OSError, EOFError, UnicodeError, KeyError, TypeError):
+            return None

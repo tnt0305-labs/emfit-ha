@@ -80,6 +80,19 @@ The action downloads `presence/{cloud_device_id}/latest` and publishes
 new sensor values **only after a successful validated archive write**.
 If a fetch fails, the previously captured report remains available.
 
+**One past period.** With `period_id`, the action downloads that period
+instead and saves it to the archive. The sensors stay on the latest period,
+unless the period asked for is the one they already show. Requests for past
+periods are spaced at least 5 seconds apart. The bundled dashboard uses this
+when you select a period that has not been downloaded
+([dashboard.md](dashboard.md)); the IDs are Emfit's own and you do not need
+to type them.
+
+**A period can change its ID while it is still growing.** Emfit was seen
+giving one night three IDs in 20 minutes as it extended the period. The
+archive keeps every capture; the dashboard lists such a night once, using
+the most recently fetched capture.
+
 ## Import your history
 
 So your trend graphs don't start empty, the integration can fetch your past
@@ -152,10 +165,12 @@ not on-device sleep-state estimates. The local REST push remains untouched.
 
 ## Notes for maintainers
 
-- Files: `sleep_report.py` (validation/archive, pure Python and unit
-  tested), `report_state.py` (in-memory state and startup restore),
-  `history.py` (the background import and statistics), `services.py`
-  (actions), `sensor.py` (41 report sensors + the import's progress sensor).
+- Files: `sleep_report.py` (validation/archive and the period index, pure
+  Python and unit tested), `report_state.py` (in-memory state and startup
+  restore), `history.py` (the background import and statistics),
+  `services.py` (actions), `websocket.py` (the period list and one period's
+  values, for the dashboard card), `sensor.py` (41 report sensors + the
+  import's progress sensor).
 - History: Emfit's `presence/{device}/{period_id}` returns any past period,
   and every report carries `navigation_data`, the index of all periods.
   Emfit agreed to an optional one-time import (2026-12-03). The two scripts

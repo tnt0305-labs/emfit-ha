@@ -141,8 +141,16 @@ const EMFIT_I18N_EN = {
     "dash.now.heart_rate": "Heart rate",
     "dash.now.breathing": "Breathing",
     "dash.now.hrv": "HRV (RMSSD)",
-    "dash.report.heading": "Latest sleep report",
+    "dash.report.heading": "Sleep reports",
     "dash.report.fetch": "Fetch latest report",
+    "dash.report.earlier": "Earlier period",
+    "dash.report.later": "Later period",
+    "dash.report.latest": "Latest",
+    "dash.report.fetching": "Fetching from Emfit…",
+    "dash.report.fetch_failed": "Could not fetch the report: {error}",
+    "dash.report.not_downloaded": "Not downloaded. Select it to fetch this period from Emfit.",
+    "dash.report.not_downloaded_view": "Not downloaded. An administrator can fetch this period from Emfit.",
+    "dash.report.none": "No sleep reports yet. Fetch the latest one to start.",
     "dash.report.not_analysed": "Emfit sent this period without a sleep analysis, so there is no score, time asleep or sleep stages. This happens when a period is very short or broken up, and it can also happen when the report is fetched soon after the period ends; fetching again later may bring the analysis. Efficiency and HRV values of 0 in a report mean \"not computed\", not measured zeros.",
     "dash.report.sleep_score": "Sleep score",
     "dash.report.asleep": "Asleep",
@@ -2309,6 +2317,431 @@ class EmfitReportPeriodCard extends HTMLElement {
     getGridOptions() { return { columns: 'full', rows: 1, min_rows: 1 }; }
 }
 
+// ============ SLEEP REPORT CARD ============
+// The sleep report column: one period's values, and a way to move between
+// periods. Emfit's reports are per PERIOD (one stretch in bed), not per night,
+// so the card always says which span it is showing.
+//   - The strip has one box per period Emfit knows, oldest on the left; height
+//     follows the period's length. A filled box is in Home Assistant's archive.
+//     A dashed "ghost" box is a period Emfit lists that has not been
+//     downloaded: selecting it fetches that one period (admins only; requests
+//     are spaced out by the integration).
+//   - The arrows step through the archived periods.
+//   - Values come from the archive through the integration, with the same
+//     units and rounding as the report sensors. The sensors themselves stay on
+//     the latest period; this card does not change them.
+//   type: custom:emfit-sleep-report-card
+//   entry_id: <config-entry id>            # optional: the first Emfit entry
+//   entity: sensor.<any sleep report sensor>   # optional: reload when it changes
+
+const REPORT_TILES = [
+    ['sleep_score', 'dash.report.sleep_score', 'mdi:star-outline'],
+    ['sleep_duration', 'dash.report.asleep', 'mdi:sleep'],
+    ['time_in_bed_duration', 'dash.report.time_in_bed', 'mdi:bed'],
+    ['sleep_efficiency', 'dash.report.efficiency', 'mdi:percent'],
+    ['sleep_onset_duration', 'dash.report.fell_asleep_in', 'mdi:timer-outline'],
+    ['sleep_awakenings', 'dash.report.awakenings', 'mdi:alarm'],
+    ['bed_exit_count', 'dash.report.bed_exits', 'mdi:bed-empty'],
+    ['tossnturn_count', 'dash.report.tosses_and_turns', 'mdi:rotate-3d'],
+];
+const REPORT_LISTS = [
+    ['dash.report.stages', [
+        ['sleep_class_light_duration', 'dash.report.stage_light', 'mdi:weather-night'],
+        ['sleep_class_deep_duration', 'dash.report.stage_deep', 'mdi:weather-night'],
+        ['sleep_class_rem_duration', 'dash.report.stage_rem', 'mdi:brain'],
+        ['sleep_class_awake_duration', 'dash.report.stage_awake', 'mdi:eye-outline'],
+    ]],
+    ['dash.report.overnight', [
+        ['measured_hr_avg', 'dash.report.hr_avg', 'mdi:heart-pulse'],
+        ['measured_hr_min', 'dash.report.hr_min', 'mdi:heart-pulse'],
+        ['measured_rr_avg', 'dash.report.rr_avg', 'mdi:lungs'],
+        ['measured_rmssd_avg', 'dash.report.rmssd_avg', 'mdi:heart-flash'],
+        ['hrv_rmssd_morning', 'dash.report.rmssd_morning', 'mdi:heart-pulse'],
+        ['hrv_rmssd_evening', 'dash.report.rmssd_evening', 'mdi:heart-pulse'],
+    ]],
+];
+// Strip geometry: a box is STRIP_MIN_PX tall for a very short period and
+// STRIP_MAX_PX for STRIP_FULL_H hours or more.
+const STRIP_MIN_PX = 6;
+const STRIP_MAX_PX = 30;
+const STRIP_FULL_H = 10;
+
+const SLEEP_REPORT_CSS = `
+:host { display: block; }
+ha-card { padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:disabled { cursor: default; opacity: 0.35; }
+button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+.nav { display: flex; align-items: center; gap: 4px; }
+.nav .step { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  color: var(--secondary-text-color); }
+.nav .step:not(:disabled):hover { background: var(--secondary-background-color); }
+.when { flex: 1; min-width: 0; text-align: center; font-size: 14px; font-weight: 500; line-height: 1.3;
+  color: var(--primary-text-color); }
+.when .dur { color: var(--secondary-text-color); font-weight: 400; white-space: nowrap; }
+.when .tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px; font-size: 11px;
+  font-weight: 500; color: var(--primary-color); border: 1px solid var(--primary-color); vertical-align: 1px; }
+.fetch { align-self: flex-start; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px;
+  border-radius: 18px; color: var(--primary-color); font-size: 14px; font-weight: 500; }
+.fetch:not(:disabled):hover { background: var(--secondary-background-color); }
+.strip { display: flex; align-items: flex-end; gap: 2px; overflow-x: auto; padding: 16px 2px 4px;
+  height: ${STRIP_MAX_PX + 22}px; box-sizing: border-box; scrollbar-width: thin; }
+.strip .p { position: relative; flex: none; width: 9px; border-radius: 2px; box-sizing: border-box;
+  background: var(--primary-color); opacity: 0.55; }
+.strip .p.noscore { opacity: 0.25; }
+.strip .p.ghost { background: none; border: 1px dashed var(--secondary-text-color); opacity: 0.6; }
+.strip .p.busy { animation: emfit-pulse 1s ease-in-out infinite; border-style: solid; }
+.strip .p.sel { opacity: 1; outline: 2px solid var(--primary-text-color); outline-offset: 1px; }
+.strip .p:hover { opacity: 1; }
+.strip .p .month { position: absolute; bottom: 100%; left: 0; margin-bottom: 3px; font-size: 10px;
+  line-height: 1; color: var(--secondary-text-color); white-space: nowrap; pointer-events: none; }
+.strip .p.monthstart { margin-left: 6px; }
+@keyframes emfit-pulse { 50% { opacity: 0.15; } }
+.msg { font-size: 13px; line-height: 1.4; color: var(--secondary-text-color); }
+.msg.err { color: var(--error-color); }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tile { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 8px 12px;
+  border: 1px solid var(--divider-color); border-radius: var(--ha-card-border-radius, 12px); }
+.tile ha-icon, .row ha-icon { flex: none; color: var(--state-icon-color, var(--secondary-text-color)); }
+.tile .txt { min-width: 0; }
+.tile .name { font-size: 14px; font-weight: 500; line-height: 1.3; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.tile .val { font-size: 12px; line-height: 1.3; color: var(--secondary-text-color); }
+.list { border: 1px solid var(--divider-color); border-radius: var(--ha-card-border-radius, 12px);
+  padding: 8px 12px; }
+.list h3 { margin: 4px 0 8px; font-size: 16px; font-weight: 400; }
+.row { display: flex; align-items: center; gap: 16px; min-height: 40px; font-size: 14px; }
+.row .name { flex: 1; min-width: 0; }
+.row .val { white-space: nowrap; }
+.dim { opacity: 0.45; }
+`;
+
+class EmfitSleepReportCard extends HTMLElement {
+    setConfig(config) {
+        this._config = config || {};
+        this._periods = [];      // [{id, from, to, archived, score}] oldest first
+        this._latestId = null;
+        this._selId = null;      // the period on screen
+        this._follow = true;     // on the latest period: move with it when a new one arrives
+        this._details = new Map();   // id -> {values, units, fetchedAtUtc}
+        this._queue = [];        // ghost ids waiting to be fetched
+        this._busyId = null;
+        this._busyLatest = false;
+        this._error = '';
+        this._loaded = false;
+        this._stamp = null;
+    }
+
+    set hass(hass) {
+        const first = !this._hass;
+        this._hass = hass;
+        const lang = emfitLang(hass);
+        if (lang !== this._lang) {
+            this._lang = lang;
+            emfitLoadLang(hass, lang).then((got) => { if (got) this._render(); });
+        }
+        // The watched sensor changes when a report is published (a fetch from
+        // anywhere: this card, the action, an automation).
+        const st = this._config.entity && hass.states[this._config.entity];
+        const a = (st && st.attributes) || {};
+        const stamp = `${a.period_id}|${a.fetched_at_utc}`;
+        if (first || stamp !== this._stamp) {
+            this._stamp = stamp;
+            if (a.period_id != null) this._details.delete(String(a.period_id));
+            this._reload();
+        }
+    }
+
+    _t(key, vars) { return emfitT(this._lang, key, vars); }
+
+    _ws(msg) {
+        if (this._config.entry_id) msg.entry_id = this._config.entry_id;
+        return this._hass.callWS(msg);
+    }
+
+    async _reload() {
+        let res;
+        try {
+            res = await this._ws({ type: 'emfit_qs/report_periods' });
+        } catch (err) {
+            this._loaded = true;
+            this._error = (err && err.message) || String(err);
+            this._render();
+            return;
+        }
+        this._loaded = true;
+        this._entryId = res.entryId;
+        this._periods = res.periods || [];
+        this._latestId = res.latestId;
+        const have = (id) => this._periods.some((p) => p.id === id && p.archived);
+        const archived = this._periods.filter((p) => p.archived);
+        const newest = archived.length ? archived[archived.length - 1].id : null;
+        const latest = have(this._latestId) ? this._latestId : newest;
+        const before = this._selId;
+        if (this._follow || !have(this._selId)) this._selId = latest;
+        this._follow = this._selId === latest;
+        if (this._selId !== before) this._scrollToSel = true;
+        this._render();
+        this._loadDetails(this._selId);
+    }
+
+    async _loadDetails(id) {
+        if (id == null || this._details.has(id)) return;
+        try {
+            const res = await this._ws({ type: 'emfit_qs/report_period', period_id: id });
+            this._details.set(id, res);
+        } catch (err) {
+            this._details.set(id, { values: {}, units: {}, error: (err && err.message) || String(err) });
+        }
+        if (id === this._selId) this._render();
+    }
+
+    _select(id) {
+        const archived = this._periods.filter((p) => p.archived);
+        this._selId = id;
+        this._follow = archived.length > 0 && archived[archived.length - 1].id === id;
+        this._error = '';
+        this._render();
+        this._loadDetails(id);
+    }
+
+    _step(delta) {
+        const archived = this._periods.filter((p) => p.archived);
+        const i = archived.findIndex((p) => p.id === this._selId);
+        const next = archived[i + delta];
+        if (next) { this._scrollToSel = true; this._select(next.id); }
+    }
+
+    _canFetch() {
+        const user = this._hass && this._hass.user;
+        return !user || user.is_admin !== false;
+    }
+
+    async _fetchLatest() {
+        if (this._busyLatest) return;
+        this._busyLatest = true;
+        this._error = '';
+        this._follow = true;
+        this._render();
+        try {
+            const data = this._entryId ? { config_entry_id: this._entryId } : {};
+            await this._hass.callService('emfit_qs', 'fetch_sleep_report', data);
+        } catch (err) {
+            this._error = this._t('dash.report.fetch_failed', { error: (err && err.message) || String(err) });
+        }
+        this._busyLatest = false;
+        if (this._latestId != null) this._details.delete(this._latestId);
+        await this._reload();
+    }
+
+    _fetchGhost(id) {
+        if (!this._canFetch() || id === this._busyId || this._queue.includes(id)) return;
+        this._queue.push(id);
+        this._wanted = id;       // the last one asked for is shown when it arrives
+        this._error = '';
+        this._render();
+        this._pump();
+    }
+
+    async _pump() {
+        if (this._busyId != null) return;
+        while (this._queue.length) {
+            const id = this._queue.shift();
+            this._busyId = id;
+            this._render();
+            try {
+                const data = { period_id: id };
+                if (this._entryId) data.config_entry_id = this._entryId;
+                await this._hass.callService('emfit_qs', 'fetch_sleep_report', data);
+                const p = this._periods.find((x) => x.id === id);
+                if (p) p.archived = true;
+                if (this._wanted === id) { this._selId = id; this._follow = false; this._scrollToSel = true; }
+            } catch (err) {
+                this._error = this._t('dash.report.fetch_failed', { error: (err && err.message) || String(err) });
+            }
+            this._busyId = null;
+        }
+        await this._reload();
+    }
+
+    _fmt(key, d) {
+        const v = d && d.values ? d.values[key] : null;
+        if (v == null) return null;
+        let num;
+        try {
+            num = new Intl.NumberFormat(this._lang, { maximumFractionDigits: 2 }).format(v);
+        } catch (err) {
+            num = String(v);
+        }
+        const unit = d.units && d.units[key];
+        return unit ? `${num}${unit === '%' ? '' : ' '}${unit}` : num;
+    }
+
+    _render() {
+        if (!this._hass) return;
+        if (!this.shadowRoot) {
+            this.attachShadow({ mode: 'open' });
+            const style = document.createElement('style');
+            style.textContent = SLEEP_REPORT_CSS;
+            this._card = document.createElement('ha-card');
+            this.shadowRoot.append(style, this._card);
+        }
+        const el = (tag, cls, text) => {
+            const n = document.createElement(tag);
+            if (cls) n.className = cls;
+            if (text != null) n.textContent = text;
+            return n;
+        };
+        const icon = (name) => { const i = el('ha-icon'); i.setAttribute('icon', name); return i; };
+        const oldStrip = this._card.querySelector('.strip');
+        const keepScroll = oldStrip ? oldStrip.scrollLeft : null;
+        this._card.textContent = '';
+
+        const archived = this._periods.filter((p) => p.archived);
+        const sel = this._periods.find((p) => p.id === this._selId) || null;
+        const selIdx = archived.findIndex((p) => p.id === this._selId);
+        const canFetch = this._canFetch();
+
+        // ---- which period, and stepping
+        const nav = el('div', 'nav');
+        const prev = el('button', 'step');
+        prev.append(icon('mdi:chevron-left'));
+        prev.title = this._t('dash.report.earlier');
+        prev.setAttribute('aria-label', prev.title);
+        prev.disabled = selIdx <= 0;
+        prev.addEventListener('click', () => this._step(-1));
+        const next = el('button', 'step');
+        next.append(icon('mdi:chevron-right'));
+        next.title = this._t('dash.report.later');
+        next.setAttribute('aria-label', next.title);
+        next.disabled = selIdx < 0 || selIdx >= archived.length - 1;
+        next.addEventListener('click', () => this._step(1));
+        const when = el('div', 'when');
+        if (sel) {
+            when.append(emfitFormatSpan(this._hass, sel.from * 1000, sel.to * 1000),
+                el('span', 'dur', ` · ${emfitFormatDuration(this._hass, (sel.to - sel.from) * 1000)}`));
+            if (selIdx === archived.length - 1) when.append(el('span', 'tag', this._t('dash.report.latest')));
+        } else {
+            when.textContent = '—';
+        }
+        nav.append(prev, when, next);
+        // Fetch the latest report: an icon beside the span once there are
+        // reports (the span needs the width), a labelled button before that.
+        const fetchButton = (labelled) => {
+            const fetch = el('button', labelled ? 'fetch' : 'step');
+            fetch.append(icon('mdi:cloud-download-outline'));
+            if (labelled) fetch.append(el('span', null, this._t('dash.report.fetch')));
+            fetch.title = this._t('dash.report.fetch');
+            fetch.setAttribute('aria-label', fetch.title);
+            fetch.disabled = this._busyLatest;
+            fetch.addEventListener('click', () => this._fetchLatest());
+            return fetch;
+        };
+        if (canFetch && archived.length) nav.append(fetchButton(false));
+        if (archived.length || !this._loaded) this._card.append(nav);
+
+        // ---- the strip of periods
+        if (this._periods.length) {
+            const strip = el('div', 'strip');
+            let month = null;
+            const monthFmt = (() => {
+                const opts = { month: 'short' };
+                const zone = this._hass.config && this._hass.config.time_zone;
+                if (zone) opts.timeZone = zone;
+                try { return new Intl.DateTimeFormat(this._lang, opts); } catch (err) { return new Intl.DateTimeFormat(undefined, { month: 'short' }); }
+            })();
+            let selBox = null;
+            for (const p of this._periods) {
+                const busy = p.id === this._busyId || this._queue.includes(p.id);
+                const box = el('button', 'p');
+                const hours = Math.max(0, (p.to - p.from) / 3600);
+                const px = STRIP_MIN_PX + (STRIP_MAX_PX - STRIP_MIN_PX) * Math.min(1, hours / STRIP_FULL_H);
+                box.style.height = `${Math.round(px)}px`;
+                const span = `${emfitFormatSpan(this._hass, p.from * 1000, p.to * 1000)} · ${emfitFormatDuration(this._hass, (p.to - p.from) * 1000)}`;
+                if (!p.archived) {
+                    box.classList.add('ghost');
+                    if (busy) box.classList.add('busy');
+                    box.title = `${span}\n${this._t(busy ? 'dash.report.fetching' : (canFetch ? 'dash.report.not_downloaded' : 'dash.report.not_downloaded_view'))}`;
+                    if (canFetch) box.addEventListener('click', () => this._fetchGhost(p.id));
+                    else box.disabled = true;
+                } else {
+                    if (p.score == null) box.classList.add('noscore');
+                    box.title = span;
+                    box.addEventListener('click', () => this._select(p.id));
+                }
+                box.setAttribute('aria-label', box.title);
+                if (p.id === this._selId) { box.classList.add('sel'); selBox = box; }
+                const m = monthFmt.format(p.to * 1000);
+                if (m !== month) {
+                    if (month !== null) box.classList.add('monthstart');
+                    box.append(el('span', 'month', m));
+                    month = m;
+                }
+                strip.append(box);
+            }
+            this._card.append(strip);
+            // The strip is rebuilt on every render: put it back where it was,
+            // or bring the selected period into view when the selection moved
+            // by something other than a click on the strip itself.
+            if (this._scrollToSel || keepScroll == null) {
+                this._scrollToSel = false;
+                const target = selBox || strip.lastElementChild;
+                strip.scrollLeft = Math.max(0, target.offsetLeft - strip.clientWidth + target.offsetWidth + 40);
+            } else {
+                strip.scrollLeft = keepScroll;
+            }
+        }
+
+        // ---- messages
+        if (this._error) this._card.append(el('div', 'msg err', this._error));
+        if (this._busyId != null || this._busyLatest) this._card.append(el('div', 'msg', this._t('dash.report.fetching')));
+        if (this._loaded && !archived.length) {
+            this._card.append(el('div', 'msg', this._t('dash.report.none')));
+            if (canFetch) this._card.append(fetchButton(true));
+            return;
+        }
+        if (!sel) return;
+
+        // ---- the selected period's values
+        const d = this._details.get(sel.id);
+        if (d && d.error) this._card.append(el('div', 'msg err', d.error));
+        // Emfit sends some periods without a sleep analysis (short or broken-up
+        // ones, and ones fetched soon after they end): no score, stages or time
+        // asleep, and efficiency / HRV sent as 0.
+        if (d && d.values && d.values.sleep_score == null && d.values.time_in_bed_duration != null) {
+            this._card.append(el('div', 'msg', this._t('dash.report.not_analysed')));
+        }
+        const value = (key) => {
+            const text = d ? this._fmt(key, d) : null;
+            const n = el('div', 'val', text == null ? '—' : text);
+            if (text == null) n.classList.add('dim');
+            return n;
+        };
+        const tiles = el('div', 'tiles');
+        for (const [key, label, ic] of REPORT_TILES) {
+            const tile = el('div', 'tile');
+            const txt = el('div', 'txt');
+            txt.append(el('div', 'name', this._t(label)), value(key));
+            tile.append(icon(ic), txt);
+            tiles.append(tile);
+        }
+        this._card.append(tiles);
+        for (const [title, rows] of REPORT_LISTS) {
+            const list = el('div', 'list');
+            list.append(el('h3', null, this._t(title)));
+            for (const [key, label, ic] of rows) {
+                const row = el('div', 'row');
+                row.append(icon(ic), el('div', 'name', this._t(label)), value(key));
+                list.append(row);
+            }
+            this._card.append(list);
+        }
+    }
+
+    getCardSize() { return 10; }
+    getGridOptions() { return { columns: 'full' }; }
+}
+
 // ============ DASHBOARD STRATEGY ============
 // `strategy: {type: custom:emfit-qs}` builds the sample Sleep view
 // (docs/dashboard.md) from this integration's own entity map, so nobody types
@@ -2375,44 +2808,12 @@ async function emfitBuildSleepView(config, hass) {
         { type: 'custom:emfit-vitals-card', entry_id: entryId, theme: 'emfit', value_size: 'large',
           default_view: 'period', grid_options: full },
     ]);
+    // One card for the whole report column: it shows any archived period, not
+    // only the latest, so it reads the archive itself instead of the sensors.
     const report = hasReports ? section(t('dash.report.heading'), 'mdi:file-chart-outline', [
-        { type: 'button', name: t('dash.report.fetch'), icon: 'mdi:cloud-download-outline',
-          tap_action: { action: 'perform-action', perform_action: 'emfit_qs.fetch_sleep_report',
-                        data: { config_entry_id: entryId } },
-          grid_options: { columns: 'full', rows: 1 } },
-        // Which span of time the report below covers (it is Emfit's latest
-        // period, not always "last night").
-        E[R('time_in_bed_duration')] ? {
-            type: 'custom:emfit-report-period-card', entity: E[R('time_in_bed_duration')],
-            grid_options: { columns: 'full', rows: 1 },
-        } : null,
-        // Emfit sends some periods without a sleep analysis (short or broken-up
-        // ones, and ones fetched soon after they end): no score, stages or time
-        // asleep, and efficiency / HRV sent as 0.
-        (E[R('sleep_score')] && E[R('time_in_bed_duration')]) ? {
-            type: 'markdown', grid_options: full,
-            content: t('dash.report.not_analysed'),
-            visibility: [
-                { condition: 'state', entity: E[R('sleep_score')], state: ['unknown'] },
-                { condition: 'state', entity: E[R('time_in_bed_duration')], state_not: ['unknown', 'unavailable'] },
-            ],
-        } : null,
-        tile(R('sleep_score'), t('dash.report.sleep_score')),
-        tile(R('sleep_duration'), t('dash.report.asleep')),
-        tile(R('time_in_bed_duration'), t('dash.report.time_in_bed')),
-        tile(R('sleep_efficiency'), t('dash.report.efficiency')),
-        tile(R('sleep_onset_duration'), t('dash.report.fell_asleep_in')),
-        tile(R('sleep_awakenings'), t('dash.report.awakenings')),
-        tile(R('bed_exit_count'), t('dash.report.bed_exits')),
-        tile(R('tossnturn_count'), t('dash.report.tosses_and_turns')),
-        entitiesCard(t('dash.report.stages'), [
-            [R('sleep_class_light_duration'), t('dash.report.stage_light')], [R('sleep_class_deep_duration'), t('dash.report.stage_deep')],
-            [R('sleep_class_rem_duration'), t('dash.report.stage_rem')], [R('sleep_class_awake_duration'), t('dash.report.stage_awake')]]),
-        entitiesCard(t('dash.report.overnight'), [
-            [R('measured_hr_avg'), t('dash.report.hr_avg')], [R('measured_hr_min'), t('dash.report.hr_min')],
-            [R('measured_rr_avg'), t('dash.report.rr_avg')], [R('measured_rmssd_avg'), t('dash.report.rmssd_avg')],
-            [R('hrv_rmssd_morning'), t('dash.report.rmssd_morning')], [R('hrv_rmssd_evening'), t('dash.report.rmssd_evening')]]),
-    ], E[R('sleep_score')] ? [{ type: 'entity', entity: E[R('sleep_score')], show_state: true }] : null) : null;
+        { type: 'custom:emfit-sleep-report-card', entry_id: entryId,
+          entity: E[R('time_in_bed_duration')] || E[R('sleep_score')], grid_options: full },
+    ]) : null;
     const trends = hasReports ? section(t('dash.trends.heading'), 'mdi:chart-line', [
         graph(t('dash.trends.score_title'), [[R('sleep_score'), t('dash.trends.score')]]),
         graph(t('dash.trends.asleep_title'), [[R('sleep_duration'), t('dash.trends.asleep')], [R('time_in_bed_duration'), t('dash.trends.time_in_bed')]]),
@@ -2451,6 +2852,7 @@ function emfitRegisterAll() {
     def('emfit-vitals-card-editor', EmfitVitalsCardEditor);
     def('emfit-vitals-card', EmfitVitalsCard);
     def('emfit-report-period-card', EmfitReportPeriodCard);
+    def('emfit-sleep-report-card', EmfitSleepReportCard);
     def('ll-strategy-view-emfit-qs', EmfitQsViewStrategy);
     def('ll-strategy-dashboard-emfit-qs', EmfitQsDashboardStrategy);
     window.customCards = window.customCards || [];

@@ -1,7 +1,7 @@
 # A ready-made Sleep dashboard
 
 A starting point, not a requirement: one dashboard view that shows the mat
-right now, Emfit's latest sleep report, and 30-day trends. It uses the
+right now, Emfit's sleep reports, and 30-day trends. It uses the
 bundled vitals card plus Home Assistant's own cards, so there is nothing
 extra to install, and it finds your Emfit entities by itself, so there are
 no entity IDs to type.
@@ -50,7 +50,33 @@ Sections appear only when your setup has something to put in them:
 | Right now: heart rate, breathing, in bed | either feed |
 | Right now: HRV | the Emfit cloud |
 | Right now: sleep state | local push |
-| Latest sleep report, Last 30 days | the Emfit cloud |
+| Sleep reports, Last 30 days | the Emfit cloud |
+
+## Moving between sleep reports
+
+Emfit reports on **periods**: one stretch in bed, from getting in to getting
+up for good. A night can be one period or several, and a nap is a period too.
+The *Sleep reports* column shows one period at a time and always says which:
+its first and last minute in your Home Assistant time zone, and how long that
+span is. The span includes any time out of bed in between, so it can be
+longer than *In bed*.
+
+- **The strip** has one box for every period Emfit knows about, oldest on the
+  left. A taller box is a longer period. Select a box to show that period.
+- **Filled boxes** are periods saved in Home Assistant. A paler box is a
+  saved period that came without a sleep analysis.
+- **Dashed boxes** are periods Emfit lists that have not been downloaded.
+  Select one to fetch it; select several and they are fetched one after
+  another, a few seconds apart. This needs an administrator account.
+- **The arrows** step to the earlier or later saved period.
+- **The cloud button** fetches Emfit's latest report, as the
+  `emfit_qs.fetch_sleep_report` action does.
+
+Looking at an older period changes nothing else: the report sensors, and so
+your automations and the trend graphs, stay on the latest period. A period
+fetched from the strip is saved to the archive but is not added to the trend
+graphs; *Import sleep history* does that (see
+[sleep-reports.md](sleep-reports.md)).
 
 ## Notes
 
@@ -65,9 +91,6 @@ Sections appear only when your setup has something to put in them:
 - **A step lasts until the next report.** A report sensor holds its value
   until a newer report replaces it, so read each step as one period, not one
   calendar day.
-- **"Latest" is Emfit's last period**, not a stitched night. The line under
-  the fetch button shows the span of time that period covers, from its first
-  to its last minute, in your Home Assistant time zone. That span includes
-  any time out of bed in between, so it can be longer than *In bed*. See
+- **"Latest" is Emfit's last period**, not a stitched night. See
   [sleep-reports.md](sleep-reports.md).
 - **Not for medical use.** See the disclaimer in the [README](../README.md).

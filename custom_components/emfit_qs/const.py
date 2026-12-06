@@ -23,6 +23,10 @@ WS_CMD_HISTORY = f"{DOMAIN}/history"
 WS_CMD_ENTITIES = f"{DOMAIN}/entities"
 # The card's text in one language (frontend/translations/<code>.json).
 WS_CMD_CARD_STRINGS = f"{DOMAIN}/card_strings"
+# The sleep report card: every known period (archived or only listed by
+# Emfit), and one archived period's values.
+WS_CMD_REPORT_PERIODS = f"{DOMAIN}/report_periods"
+WS_CMD_REPORT_PERIOD = f"{DOMAIN}/report_period"
 
 # Cloud sleep-report archive (cloud entries): after each successful save,
 # delete captures older than this many days. 0 = keep forever (the default).

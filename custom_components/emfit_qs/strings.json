@@ -154,6 +154,10 @@
         "config_entry_id": {
           "name": "Emfit cloud integration",
           "description": "Leave empty if only one Emfit cloud device is set up."
+        },
+        "period_id": {
+          "name": "Period",
+          "description": "Leave empty for the latest period. To fetch one past period instead, give its ID; it is saved to the archive and the sensors stay on the latest period."
         }
       }
     },

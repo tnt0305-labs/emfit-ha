@@ -6,6 +6,10 @@ fetch_sleep_report:
       selector:
         config_entry:
           integration: emfit_qs
+    period_id:
+      required: false
+      selector:
+        text:
 import_sleep_history:
   fields:
     config_entry_id:

@@ -309,5 +309,106 @@ class HistoryArchiveTests(unittest.TestCase):
                 report.purge_reports(root, DEVICE, 0)
 
 
+class PeriodIndexTests(unittest.TestCase):
+    """The list of periods behind the sleep report card."""
+
+    @staticmethod
+    def _with_times(pid, start, end, score=70, nav=None):
+        p = _period(pid, end, score)
+        p["time_start"] = start
+        if nav is not None:
+            p["navigation_data"] = nav
+        return p
+
+    def test_archived_and_listed_periods_are_merged_oldest_first(self):
+        nav = [
+            {"id": "c", "from": 300, "to": 390},
+            {"id": "a", "from": 100, "to": 190},
+            {"id": "b", "from": 200, "to": 290},
+            {"id": "../evil", "from": 1, "to": 2},      # unsafe id: dropped
+            {"id": "d", "from": "x", "to": 490},         # not numbers: dropped
+            "junk",
+        ]
+        with tempfile.TemporaryDirectory() as root:
+            report.write_report(root, self._with_times("a", 100, 190, 61), DEVICE,
+                                "2026-01-03T08:00:00+00:00")
+            report.write_report(root, self._with_times("c", 300, 390, None, nav), DEVICE,
+                                "2026-01-04T08:00:00+00:00")
+            index = report.PeriodIndex(root, DEVICE)
+            index.refresh()
+            self.assertEqual(index.periods(), [
+                {"id": "a", "from": 100.0, "to": 190.0, "archived": True, "score": 61},
+                {"id": "b", "from": 200.0, "to": 290.0, "archived": False, "score": None},
+                {"id": "c", "from": 300.0, "to": 390.0, "archived": True, "score": None},
+            ])
+
+    def test_newest_capture_of_a_period_wins_and_new_files_are_picked_up(self):
+        with tempfile.TemporaryDirectory() as root:
+            index = report.PeriodIndex(root, DEVICE)
+            index.refresh()                       # no archive folder yet
+            self.assertEqual(index.periods(), [])
+            self.assertIsNone(index.read("a"))
+            report.write_report(root, self._with_times("a", 100, 190, None), DEVICE,
+                                "2026-01-03T08:00:00+00:00")
+            index.refresh()
+            self.assertIsNone(index.periods()[0]["score"])
+            later = self._with_times("a", 100, 195, 75)
+            report.write_report(root, later, DEVICE, "2026-01-03T08:30:00+00:00")
+            index.refresh()
+            self.assertEqual(index.periods(), [
+                {"id": "a", "from": 100.0, "to": 195.0, "archived": True, "score": 75},
+            ])
+            summary = index.read("a")
+            self.assertEqual(summary["scalars"]["sleep_score"], 75)
+            self.assertEqual(summary["fetched_at_utc"], "2026-01-03T08:30:00+00:00")
+
+    def test_a_period_re_identified_while_growing_is_listed_once(self):
+        # Emfit gives a still-growing period a new id each time it extends it.
+        with tempfile.TemporaryDirectory() as root:
+            report.write_report(root, self._with_times("night-v1", 100, 180, 79), DEVICE,
+                                "2026-01-03T08:00:00+00:00")
+            report.write_report(root, self._with_times("night-v2", 100, 185, None), DEVICE,
+                                "2026-01-03T08:06:00+00:00")
+            report.write_report(root, self._with_times("night-v3", 100, 190, 75), DEVICE,
+                                "2026-01-03T08:20:00+00:00")
+            report.write_report(root, self._with_times("other", 300, 390, 60), DEVICE,
+                                "2026-01-03T08:21:00+00:00")
+            index = report.PeriodIndex(root, DEVICE)
+            index.refresh()
+            self.assertEqual([(p["id"], p["to"], p["score"]) for p in index.periods()],
+                             [("night-v3", 190.0, 75), ("other", 390.0, 60)])
+            self.assertEqual(index.read("night-v1")["scalars"]["sleep_score"], 79)  # still readable
+
+    def test_deleted_and_foreign_files_are_ignored(self):
+        with tempfile.TemporaryDirectory() as root:
+            saved = report.write_report(root, self._with_times("a", 100, 190), DEVICE, FETCHED_AT)
+            folder = Path(saved["saved_file"]).parent
+            (folder / "notes.txt").write_text("not an archive")
+            (folder / ("report_" + "0" * 64 + ".json.gz")).write_bytes(b"not gzip")
+            index = report.PeriodIndex(root, DEVICE)
+            index.refresh()
+            self.assertEqual([p["id"] for p in index.periods()], ["a"])
+            os.unlink(saved["saved_file"])
+            index.refresh()
+            self.assertEqual(index.periods(), [])
+            self.assertIsNone(index.read("a"))
+
+    def test_a_tampered_capture_is_not_served(self):
+        with tempfile.TemporaryDirectory() as root:
+            saved = report.write_report(root, self._with_times("a", 100, 190), DEVICE, FETCHED_AT)
+            index = report.PeriodIndex(root, DEVICE)
+            index.refresh()
+            other = report.write_report(root, self._with_times("z", 500, 590), DEVICE, FETCHED_AT)
+            os.replace(other["saved_file"], saved["saved_file"])   # content no longer matches its name
+            self.assertIsNone(index.read("a"))
+
+    def test_period_ids_are_validated(self):
+        self.assertEqual(report.validate_period_id("6b141c37abf14469ea241ebf"), "6b141c37abf14469ea241ebf")
+        self.assertEqual(report.validate_period_id(12), "12")
+        for bad in ("../x", "a/b", "", "a b", True, None, 1.5):
+            with self.assertRaises(report.ReportValidationError):
+                report.validate_period_id(bad)
+
+
 if __name__ == "__main__":
     unittest.main()

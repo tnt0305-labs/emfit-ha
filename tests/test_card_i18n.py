@@ -67,6 +67,9 @@ class CardTranslationFiles(unittest.TestCase):
         text = CARD.read_text(encoding="utf-8")
         asked = set(re.findall(r"\b_?t\('([a-z0-9_.]+)'", text))
         asked |= set(re.findall(r"emfitT\([^,()]+(?:\([^()]*\))?, '([a-z0-9_.]+)'", text))
+        # Dashboard keys also sit in tables (label keys looked up later), so
+        # take every quoted 'dash.…' literal too.
+        asked |= set(re.findall(r"'(dash\.[a-z0-9_.]+)'", text))
         self.assertGreater(len(asked), 40)
         self.assertEqual(sorted(asked - set(english)), [])
 

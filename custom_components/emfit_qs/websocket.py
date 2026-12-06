@@ -11,7 +11,18 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from .card_i18n import card_strings
-from .const import DOMAIN, WS_CMD_CARD_STRINGS, WS_CMD_ENTITIES, WS_CMD_HISTORY
+from .const import (
+    DOMAIN,
+    WS_CMD_CARD_STRINGS,
+    WS_CMD_ENTITIES,
+    WS_CMD_HISTORY,
+    WS_CMD_REPORT_PERIOD,
+    WS_CMD_REPORT_PERIODS,
+)
+from .report_state import get_report
+from .sleep_report import PeriodIndex, ReportValidationError, validate_period_id
+
+_INDEX_KEY = f"{DOMAIN}_period_index"
 
 _REGISTERED_FLAG = f"{DOMAIN}_ws_registered"
 
@@ -24,6 +35,8 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_history)
     websocket_api.async_register_command(hass, ws_entities)
     websocket_api.async_register_command(hass, ws_card_strings)
+    websocket_api.async_register_command(hass, ws_report_periods)
+    websocket_api.async_register_command(hass, ws_report_period)
 
 
 def _coordinator(hass: HomeAssistant, connection, msg) -> Any | None:
@@ -113,3 +126,108 @@ async def ws_card_strings(
     it (the card then keeps its built-in English)."""
     strings = await hass.async_add_executor_job(card_strings, msg["language"])
     connection.send_result(msg["id"], {"language": msg["language"], "strings": strings})
+
+
+def _period_index(hass: HomeAssistant, coordinator: Any) -> PeriodIndex | None:
+    """This entry's archive index (built on first use), or None without a
+    cloud device."""
+    if not getattr(coordinator, "has_cloud", False):
+        return None
+    cache = hass.data.setdefault(_INDEX_KEY, {})
+    key = (coordinator.entry.entry_id, str(coordinator.device_id))
+    if key not in cache:
+        try:
+            cache[key] = PeriodIndex(hass.config.config_dir, coordinator.device_id)
+        except ReportValidationError:
+            return None
+    return cache[key]
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_CMD_REPORT_PERIODS,
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_report_periods(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Every known sleep period, oldest first: the archived ones, and the ones
+    Emfit lists that have not been downloaded ("archived": false)."""
+    coordinator = _coordinator(hass, connection, msg)
+    if coordinator is None:
+        return
+    index = _period_index(hass, coordinator)
+    periods: list[dict[str, Any]] = []
+    if index is not None:
+        def _load() -> list[dict[str, Any]]:
+            index.refresh()
+            return index.periods()
+        periods = await hass.async_add_executor_job(_load)
+    shown = get_report(hass, coordinator.entry.entry_id) or {}
+    latest = shown.get("period_id")
+    connection.send_result(msg["id"], {
+        "entryId": coordinator.entry.entry_id,
+        "latestId": None if latest is None else str(latest),
+        "isAdmin": bool(connection.user and connection.user.is_admin),
+        "periods": periods,
+    })
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_CMD_REPORT_PERIOD,
+        vol.Optional("entry_id"): str,
+        vol.Required("period_id"): vol.Any(str, int),
+    }
+)
+@websocket_api.async_response
+async def ws_report_period(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """One archived period, with the same values, units and rounding the
+    report sensors use (sensor.py's table is the single source)."""
+    coordinator = _coordinator(hass, connection, msg)
+    if coordinator is None:
+        return
+    index = _period_index(hass, coordinator)
+    try:
+        period_id = validate_period_id(msg["period_id"])
+    except ReportValidationError:
+        connection.send_error(msg["id"], "invalid_format", "Unsupported period id")
+        return
+    summary = None
+    if index is not None:
+        def _load() -> dict[str, Any] | None:
+            index.refresh()
+            return index.read(period_id)
+        summary = await hass.async_add_executor_job(_load)
+    if summary is None:
+        connection.send_error(msg["id"], "not_found", "That period is not in the archive")
+        return
+
+    from .sensor import _REPORT_METRICS  # (key, name, icon, unit, divisor, decimals)
+
+    scalars = summary.get("scalars") or {}
+    values: dict[str, Any] = {}
+    units: dict[str, Any] = {}
+    for key, _name, _icon, unit, divisor, decimals in _REPORT_METRICS:
+        units[key] = unit
+        value = scalars.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            values[key] = None
+        elif divisor != 1:
+            values[key] = round(value / divisor, decimals)
+        else:
+            values[key] = value
+    period = summary.get("period") or {}
+    connection.send_result(msg["id"], {
+        "entryId": coordinator.entry.entry_id,
+        "id": period_id,
+        "from": period.get("time_start"),
+        "to": period.get("time_end"),
+        "fetchedAtUtc": summary.get("fetched_at_utc"),
+        "values": values,
+        "units": units,
+    })

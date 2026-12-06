@@ -2204,6 +2204,111 @@ class EmfitVitalsCardEditor extends HTMLElement {
     }
 }
 
+// ============ REPORT PERIOD CARD ============
+// One line saying which span of time the sleep report on screen covers, e.g.
+// "Sat 5 Dec, 23:16 – Sun 6 Dec, 07:38 · 8 h 22 min". The report tiles show
+// Emfit's latest PERIOD, which is not always "last night"; without this line
+// nothing on the page says so. Read from the from_utc / to_utc attributes that
+// every report sensor carries. Dates, times and units come from the browser's
+// Intl in the user's HA language and HA's time zone, so there is no text to
+// translate.
+//   type: custom:emfit-report-period-card
+//   entity: sensor.<any sleep report sensor>
+
+/** 'YYYY-MM-DD HH:MM:SS' (UTC, as Emfit sends it) -> epoch ms, else null. */
+function emfitParseUtc(text) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(text || ''));
+    if (!m) return null;
+    const ms = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+    return Number.isFinite(ms) ? ms : null;
+}
+
+/** "Sat 5 Dec, 23:16 – Sun 6 Dec, 07:38" in the user's language and HA's zone. */
+function emfitFormatSpan(hass, fromMs, toMs) {
+    const lang = emfitLang(hass);
+    const opts = { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' };
+    const zone = hass && hass.config && hass.config.time_zone;
+    if (zone) opts.timeZone = zone;
+    const tf = hass && hass.locale && hass.locale.time_format;
+    if (tf === '12' || tf === '24') opts.hour12 = tf === '12';
+    let fmt;
+    try {
+        fmt = new Intl.DateTimeFormat(lang, opts);
+    } catch (err) {   // an unknown language tag or zone: fall back to the browser's
+        fmt = new Intl.DateTimeFormat(undefined, { ...opts, timeZone: undefined });
+    }
+    if (typeof fmt.formatRange === 'function') return fmt.formatRange(fromMs, toMs);
+    return `${fmt.format(fromMs)} – ${fmt.format(toMs)}`;
+}
+
+/** "8 h 22 min" (localized unit words). */
+function emfitFormatDuration(hass, ms) {
+    const total = Math.max(0, Math.round(ms / 60000));
+    const parts = [[Math.floor(total / 60), 'hour'], [total % 60, 'minute']]
+        .filter(([n, unit]) => n > 0 || (unit === 'minute' && total < 60));
+    return parts.map(([n, unit]) => {
+        try {
+            return new Intl.NumberFormat(emfitLang(hass), { style: 'unit', unit, unitDisplay: 'short' }).format(n);
+        } catch (err) {
+            return `${n} ${unit === 'hour' ? 'h' : 'min'}`;
+        }
+    }).join(' ');
+}
+
+const REPORT_PERIOD_CSS = `
+ha-card { height: 100%; display: flex; align-items: center; gap: 12px; padding: 0 14px; box-sizing: border-box; }
+ha-icon { color: var(--secondary-text-color); flex: none; }
+.span { font-size: 14px; font-weight: 500; line-height: 1.3; color: var(--primary-text-color); }
+.dur { color: var(--secondary-text-color); font-weight: 400; white-space: nowrap; }
+`;
+
+class EmfitReportPeriodCard extends HTMLElement {
+    setConfig(config) {
+        if (!config || !config.entity) throw new Error('emfit-report-period-card: "entity" is required');
+        this._config = config;
+        this._shown = null;
+    }
+
+    set hass(hass) {
+        this._hass = hass;
+        const st = hass && hass.states && hass.states[this._config.entity];
+        const a = (st && st.attributes) || {};
+        const key = [a.from_utc, a.to_utc, emfitLang(hass),
+            hass && hass.config && hass.config.time_zone,
+            hass && hass.locale && hass.locale.time_format].join('|');
+        if (key === this._shown) return;
+        this._shown = key;
+        this._render(emfitParseUtc(a.from_utc), emfitParseUtc(a.to_utc));
+    }
+
+    _render(fromMs, toMs) {
+        if (!this.shadowRoot) {
+            this.attachShadow({ mode: 'open' });
+            const style = document.createElement('style');
+            style.textContent = REPORT_PERIOD_CSS;
+            const card = document.createElement('ha-card');
+            const icon = document.createElement('ha-icon');
+            icon.setAttribute('icon', 'mdi:calendar-clock');
+            this._span = document.createElement('div');
+            this._span.className = 'span';
+            card.append(icon, this._span);
+            this.shadowRoot.append(style, card);
+        }
+        this._span.textContent = '';
+        if (fromMs == null || toMs == null || toMs < fromMs) {
+            this._span.textContent = '—';   // no report yet
+            return;
+        }
+        const dur = document.createElement('span');
+        dur.className = 'dur';
+        dur.textContent = ` · ${emfitFormatDuration(this._hass, toMs - fromMs)}`;
+        this._span.append(emfitFormatSpan(this._hass, fromMs, toMs), dur);
+    }
+
+    getCardSize() { return 1; }
+    getGridOptions() { return { columns: 'full', rows: 1, min_rows: 1 }; }
+}
+
 // ============ DASHBOARD STRATEGY ============
 // `strategy: {type: custom:emfit-qs}` builds the sample Sleep view
 // (docs/dashboard.md) from this integration's own entity map, so nobody types
@@ -2275,6 +2380,12 @@ async function emfitBuildSleepView(config, hass) {
           tap_action: { action: 'perform-action', perform_action: 'emfit_qs.fetch_sleep_report',
                         data: { config_entry_id: entryId } },
           grid_options: { columns: 'full', rows: 1 } },
+        // Which span of time the report below covers (it is Emfit's latest
+        // period, not always "last night").
+        E[R('time_in_bed_duration')] ? {
+            type: 'custom:emfit-report-period-card', entity: E[R('time_in_bed_duration')],
+            grid_options: { columns: 'full', rows: 1 },
+        } : null,
         // Emfit sends some periods without a sleep analysis (short or broken-up
         // ones, and ones fetched soon after they end): no score, stages or time
         // asleep, and efficiency / HRV sent as 0.
@@ -2339,6 +2450,7 @@ function emfitRegisterAll() {
     const def = (name, cls) => { if (!ce.get(name)) ce.define(name, cls); };
     def('emfit-vitals-card-editor', EmfitVitalsCardEditor);
     def('emfit-vitals-card', EmfitVitalsCard);
+    def('emfit-report-period-card', EmfitReportPeriodCard);
     def('ll-strategy-view-emfit-qs', EmfitQsViewStrategy);
     def('ll-strategy-dashboard-emfit-qs', EmfitQsDashboardStrategy);
     window.customCards = window.customCards || [];

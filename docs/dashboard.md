@@ -65,6 +65,9 @@ Sections appear only when your setup has something to put in them:
 - **A step lasts until the next report.** A report sensor holds its value
   until a newer report replaces it, so read each step as one period, not one
   calendar day.
-- **"Latest" is Emfit's last period**, not a stitched night. See
+- **"Latest" is Emfit's last period**, not a stitched night. The line under
+  the fetch button shows the span of time that period covers, from its first
+  to its last minute, in your Home Assistant time zone. That span includes
+  any time out of bed in between, so it can be longer than *In bed*. See
   [sleep-reports.md](sleep-reports.md).
 - **Not for medical use.** See the disclaimer in the [README](../README.md).

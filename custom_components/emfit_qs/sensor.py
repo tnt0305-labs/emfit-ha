@@ -244,6 +244,16 @@ class EmfitSensor(EmfitEntity, SensorEntity):
     def native_value(self) -> float | int | str | None:
         return self.entity_description.value_fn(self.coordinator)
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        attrs = dict(super().extra_state_attributes)
+        if self.entity_description.key == "rmssd":
+            # HRV arrives minutes late and is held across epochs Emfit sent
+            # without a value: say which moment the number belongs to.
+            at = self.coordinator.rmssd_measured_at
+            attrs["measured_at"] = at.isoformat() if at else None
+        return attrs
+
 
 class EmfitReportSensor(SensorEntity):
     """One last-captured nightly value, independent of live-poll availability."""

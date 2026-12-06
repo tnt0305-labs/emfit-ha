@@ -29,7 +29,7 @@ from __future__ import annotations
 import bisect
 import logging
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -51,6 +51,10 @@ EVENT_DATA_UPDATED = f"{DOMAIN}_data_updated"
 # "since last we've seen", smallest polite request.
 HRV_PASS_INTERVAL_S = 90
 HRV_LOOKBACK_S = 600
+# How long the newest real RMSSD value is shown before it counts as stale.
+# Real values can be 6 min apart and arrive about 4 min late, so 10 min would
+# still blank between them.
+HRV_HOLD_S = 900
 # Blank cloud readings older than this (a reading from 5 minutes ago has no
 # bearing on now).
 STALE_S = 180
@@ -328,15 +332,35 @@ class EmfitQsCoordinator(DataUpdateCoordinator[None]):
             )
         return SOURCE_LOCAL
 
+    def _newest_hrv(self) -> tuple[int, float] | None:
+        """(stamp ms, RMSSD) of the newest HRV epoch that has a value.
+
+        Emfit sends some epochs with no RMSSD (it could not compute one for
+        that stretch). Those are skipped, so the last real value is held
+        instead of the sensor going unknown between real ones. HRV epochs
+        are sparse (~3 min) and arrive minutes late, so the freshness window
+        is wider than for vitals."""
+        floor = time.time() * 1000 - HRV_HOLD_S * 1000
+        for t in sorted(self._hrv, reverse=True):
+            if t < floor:
+                break
+            value = self._hrv[t]["rmssd"]
+            if value is not None:
+                return t, value
+        return None
+
     @property
     def rmssd(self) -> float | None:
-        if not self._hrv:
+        newest = self._newest_hrv()
+        return newest[1] if newest else None
+
+    @property
+    def rmssd_measured_at(self) -> datetime | None:
+        """The time Emfit stamped the held RMSSD value with."""
+        newest = self._newest_hrv()
+        if newest is None:
             return None
-        t = max(self._hrv)
-        # HRV epochs are sparse (~90s-3min); allow a wider freshness window.
-        if time.time() * 1000 - t > 10 * 60 * 1000:
-            return None
-        return self._hrv[t]["rmssd"]
+        return datetime.fromtimestamp(newest[0] / 1000, tz=timezone.utc)
 
     @property
     def presence(self) -> dict[str, Any]:

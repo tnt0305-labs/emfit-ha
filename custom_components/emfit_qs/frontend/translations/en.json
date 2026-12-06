@@ -13,6 +13,7 @@
   "series.emfit.hfpct": "HF%",
   "chip.toggle": "Toggle {series}",
   "chip.live": "Live",
+  "chip.age": "{label} ({minutes} min ago)",
   "chip.live_title": "Return to the live view (the selected window, following new readings)",
   "view.period.label": "Bed",
   "view.period.title": "Presence period: from when Emfit says this stretch in bed began (or the last one, if the bed is empty)",

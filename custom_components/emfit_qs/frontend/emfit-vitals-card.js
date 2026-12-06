@@ -98,6 +98,7 @@ const EMFIT_I18N_EN = {
     "series.emfit.hfpct": "HF%",
     "chip.toggle": "Toggle {series}",
     "chip.live": "Live",
+    "chip.age": "{label} ({minutes} min ago)",
     "chip.live_title": "Return to the live view (the selected window, following new readings)",
     "view.period.label": "Bed",
     "view.period.title": "Presence period: from when Emfit says this stretch in bed began (or the last one, if the bed is empty)",
@@ -628,7 +629,7 @@ function createMiniStore() {
         /**
          * Most-recent value per track, blanked when stale: a reading from
          * 5 minutes ago has no bearing on now. Vitals get 180 s; HRV epochs
-         * are sparse (~90 s-3 min apart), so they get 10 min.
+         * are sparse (~90 s-3 min apart), so they get 15 min.
          */
         latestFresh() {
             const now = Date.now();
@@ -636,9 +637,17 @@ function createMiniStore() {
                 const last = arr[arr.length - 1];
                 return last && now - last.x <= maxAgeMs ? last : null;
             };
-            const VITALS_MAX_AGE = 180e3, HRV_MAX_AGE = 600e3;
-            const hrvLast = fresh(emfit.hrv, HRV_MAX_AGE);
+            const VITALS_MAX_AGE = 180e3, HRV_MAX_AGE = 900e3;
+            // Emfit sends some HRV epochs without a value: hold the newest
+            // real one (its age is shown) instead of blanking between them.
+            let hrvLast = null;
+            for (let i = emfit.hrv.length - 1; i >= 0; i--) {
+                const e = emfit.hrv[i];
+                if (now - e.x > HRV_MAX_AGE) break;
+                if (e.rmssd != null) { hrvLast = e; break; }
+            }
             return {
+                hrvAgeMs: hrvLast ? Math.max(0, now - hrvLast.x) : null,
                 hr:    fresh(emfit.hr, VITALS_MAX_AGE)?.y ?? null,
                 rr:    fresh(emfit.rr, VITALS_MAX_AGE)?.y ?? null,
                 mv:    fresh(emfit.mv, VITALS_MAX_AGE)?.y ?? null,
@@ -1907,6 +1916,14 @@ class EmfitVitalsCard extends HTMLElement {
             let text = v == null ? '' : String(formatVal(track.scale, v));
             if (text && track.key === 'hfpct') text += '%';
             el.textContent = text;
+        }
+        // HRV reaches Home Assistant minutes after it was measured, and is
+        // held across epochs Emfit sent without a value: label its age.
+        const lbl = this._chipLabelEls && this._chipLabelEls.rmssd;
+        if (lbl) {
+            const base = (this._tokens && this._tokens.labels.rmssd) || 'RMSSD';
+            lbl.textContent = latest.hrvAgeMs == null ? base
+                : this._t('chip.age', { label: base, minutes: Math.round(latest.hrvAgeMs / 60e3) });
         }
     }
 

@@ -2379,6 +2379,37 @@ function emfitFormatSpan(hass, fromMs, toMs, zone) {
     return `${fmt.format(fromMs)} – ${fmt.format(toMs)}`;
 }
 
+/** The same span as nodes that wrap in one place only: after the dash between
+ * the start and the end ("Fri, Dec 4, 11:16 PM –" / "Sat, Dec 5, 8:14 AM").
+ * Where the browser cannot say which part is which, plain text. */
+function emfitSpanNodes(hass, fromMs, toMs, zone) {
+    const frag = document.createDocumentFragment();
+    const fmt = emfitDateFormat(hass,
+        { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }, zone);
+    let parts = null;
+    try { if (typeof fmt.formatRangeToParts === 'function') parts = fmt.formatRangeToParts(fromMs, toMs); } catch (err) { parts = null; }
+    // The separator is the shared text between the last start part and the first end part.
+    let lastStart = -1, firstEnd = -1;
+    (parts || []).forEach((p, i) => {
+        if (p.source === 'startRange') lastStart = i;
+        if (p.source === 'endRange' && firstEnd < 0) firstEnd = i;
+    });
+    if (lastStart < 0 || firstEnd <= lastStart) {
+        frag.append(emfitFormatSpan(hass, fromMs, toMs, zone));
+        return frag;
+    }
+    const text = (from, to) => parts.slice(from, to).map(p => p.value).join('');
+    const piece = (value) => {
+        const node = document.createElement('span');
+        node.style.whiteSpace = 'nowrap';
+        node.textContent = value;
+        return node;
+    };
+    // The dash stays on the first line; the space after it is where it wraps.
+    frag.append(piece(text(0, firstEnd).replace(/\s+$/, '')), ' ', piece(text(firstEnd)));
+    return frag;
+}
+
 /** "8 h 22 min" (localized unit words). */
 function emfitFormatDuration(hass, ms) {
     const total = Math.max(0, Math.round(ms / 60000));
@@ -2438,7 +2469,7 @@ class EmfitReportPeriodCard extends HTMLElement {
         const dur = document.createElement('span');
         dur.className = 'dur';
         dur.textContent = ` · ${emfitFormatDuration(this._hass, toMs - fromMs)}`;
-        this._span.append(emfitFormatSpan(this._hass, fromMs, toMs, this._config.time_zone), dur);
+        this._span.append(emfitSpanNodes(this._hass, fromMs, toMs, this._config.time_zone), dur);
     }
 
     getCardSize() { return 1; }
@@ -2753,7 +2784,7 @@ class EmfitSleepReportCard extends HTMLElement {
         next.addEventListener('click', () => this._step(1));
         const when = el('div', 'when');
         if (sel) {
-            when.append(emfitFormatSpan(this._hass, sel.from * 1000, sel.to * 1000, this._config.time_zone),
+            when.append(emfitSpanNodes(this._hass, sel.from * 1000, sel.to * 1000, this._config.time_zone),
                 el('span', 'dur', ` · ${emfitFormatDuration(this._hass, (sel.to - sel.from) * 1000)}`));
             if (selIdx === archived.length - 1) when.append(el('span', 'tag', this._t('dash.report.latest')));
         } else {

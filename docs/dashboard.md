@@ -34,6 +34,14 @@ configuration, add this under `views:`
 **More than one Emfit device:** add `entry_id: <config entry id>` under
 `type:` to choose which one. Without it, the first Emfit entry is used.
 
+**Times and time zones:** the vitals chart and the sleep reports show times in
+the zone chosen under **Time zone** in your Home Assistant user profile: your
+browser's, or the server's (the zone set for the home under Settings → System →
+General). To pin a zone for this view whoever is looking, add
+`time_zone: UTC` under `type:` (or `browser`, `server`, or a zone name such as
+`Europe/Helsinki`). That option reaches this integration's own cards; the
+tiles and trend graphs are Home Assistant's and always follow the profile.
+
 ## Make it your own
 
 Open the dashboard editor and choose **Take control**. Home Assistant turns

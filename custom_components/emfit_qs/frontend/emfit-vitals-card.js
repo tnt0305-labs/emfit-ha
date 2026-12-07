@@ -24,6 +24,7 @@
  *   hours: 3                      # optional visible window (capped at server windowMs)
  *   default_view: period          # optional period | 10m | 1h | hours (chips switch it)
  *   source: auto                  # optional auto | cloud | local (integration with both feeds)
+ *   time_zone: UTC                # optional browser | server | UTC | IANA name; omit = the HA profile's choice
  *   title: EMFIT QS Vitals        # optional
  */
 
@@ -119,10 +120,12 @@ const EMFIT_I18N_EN = {
     "editor.label.theme": "Theme",
     "editor.label.source": "Data source",
     "editor.label.entry_id": "Config entry ID",
+    "editor.label.time_zone": "Time zone",
     "editor.help.hours": "Capped by the integration's history buffer (set in the integration options). Also the presence-period view's fallback when the buffer has no time in bed.",
     "editor.help.default_view": "What the chart shows when it opens. The chips beside the chart switch views at any time.",
     "editor.help.source": "Only matters when the integration uses both the cloud and local push. Automatic shows the cloud's denser history and fills its gaps with local readings.",
     "editor.help.entry_id": "Leave blank unless the account has more than one Emfit device.",
+    "editor.help.time_zone": "Leave blank to follow the time zone setting in your Home Assistant profile. To pin one, enter browser, server, UTC or a zone name such as Europe/Helsinki.",
     "editor.option.view.period": "Presence period (the current stretch in bed)",
     "editor.option.view.10m": "Last 10 minutes",
     "editor.option.view.1h": "Last hour",
@@ -210,6 +213,60 @@ function emfitLoadLang(hass, lang) {
 /** The language of the user's HA profile ('en' before `hass` arrives). */
 function emfitLang(hass) {
     return (hass && ((hass.locale && hass.locale.language) || hass.language)) || 'en';
+}
+
+// ---- time zone -------------------------------------------------------------
+// Every time this file shows goes through emfitDateFormat, so the whole card
+// agrees with itself. Which zone: the user's own choice in their Home
+// Assistant profile ("Time zone": the browser's, or the server's = the zone
+// set for the home under Settings > System > General). A card can pin a zone
+// instead with `time_zone:` = browser | server | UTC | any IANA name.
+
+const emfitZoneOk = new Map();   // IANA name -> does this browser know it
+
+/** The IANA zone to show times in, or undefined for the browser's own. */
+function emfitZone(hass, override) {
+    let pick = typeof override === 'string' ? override.trim() : '';
+    if (!pick) pick = (hass && hass.locale && hass.locale.time_zone) || 'local';
+    const low = pick.toLowerCase();
+    if (low === 'browser' || low === 'local') return undefined;
+    if (low === 'server') return (hass && hass.config && hass.config.time_zone) || undefined;
+    if (low === 'utc' || low === 'zulu' || low === 'gmt' || low === 'z') return 'UTC';
+    if (!emfitZoneOk.has(pick)) {
+        let ok = true;
+        try { new Intl.DateTimeFormat('en', { timeZone: pick }); } catch (err) { ok = false; }
+        emfitZoneOk.set(pick, ok);
+    }
+    return emfitZoneOk.get(pick) ? pick : undefined;   // a name nobody knows: the browser's
+}
+
+const emfitDateFormats = new Map();
+
+/** An Intl.DateTimeFormat for `opts` in the user's HA language, their 12/24 h
+ * choice and the zone from emfitZone. Cached: the chart asks on every draw. */
+function emfitDateFormat(hass, opts, override) {
+    const lang = emfitLang(hass);
+    const zone = emfitZone(hass, override);
+    const tf = hass && hass.locale && hass.locale.time_format;
+    const key = [lang, zone || '', tf || '', JSON.stringify(opts)].join('|');
+    let fmt = emfitDateFormats.get(key);
+    if (!fmt) {
+        const o = { ...opts };
+        if (zone) o.timeZone = zone;
+        if (o.hour && (tf === '12' || tf === '24')) o.hourCycle = tf === '12' ? 'h12' : 'h23';
+        try {
+            fmt = new Intl.DateTimeFormat(lang, o);
+        } catch (err) {   // a language tag this browser does not know
+            fmt = new Intl.DateTimeFormat(undefined, o);
+        }
+        emfitDateFormats.set(key, fmt);
+    }
+    return fmt;
+}
+
+/** What decides how a time is drawn; when it changes, redraw. */
+function emfitTimeKey(hass, override) {
+    return [emfitLang(hass), emfitZone(hass, override) || '', (hass && hass.locale && hass.locale.time_format) || ''].join('|');
 }
 
 /** Text for `key` in `lang`: the exact language, else its base (pt-BR -> pt),
@@ -744,6 +801,29 @@ function createVitalsChart(opts) {
         return null;
     }
 
+    // Times: the card hands in a formatter factory and the zone (see
+    // emfitDateFormat); without them (a bare harness) the browser's own.
+    const dateFormat = opts.dateFormat || ((o) => new Intl.DateTimeFormat(undefined, o));
+    const getZone = opts.getZone || (() => undefined);
+
+    // x-axis labels: the time at every tick, with the date under the first
+    // tick and wherever the day changes; dates alone once ticks are days apart.
+    function xAxisValues(u, splits, axisIdx, foundSpace, foundIncr) {
+        const dayFmt = dateFormat({ month: 'short', day: 'numeric' });
+        if (foundIncr >= 86400) return splits.map(s => dayFmt.format(s * 1000));
+        const timeOpts = { hour: 'numeric', minute: '2-digit' };
+        if (foundIncr < 60) timeOpts.second = '2-digit';
+        const timeFmt = dateFormat(timeOpts);
+        let lastDay = null;
+        return splits.map((s) => {
+            const day = dayFmt.format(s * 1000);
+            const label = timeFmt.format(s * 1000);
+            if (day === lastDay) return label;
+            lastDay = day;
+            return `${label}\n${day}`;
+        });
+    }
+
     let plot = null;
     let tooltipEl = null;
     let renderTimer = null;
@@ -981,9 +1061,7 @@ function createVitalsChart(opts) {
         }
 
         ensureTooltipEl();
-        const time = new Date(xSec * 1000).toLocaleTimeString(
-            [], { hour: '2-digit', minute: '2-digit', second: '2-digit' }
-        );
+        const time = dateFormat({ hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(xSec * 1000);
         tooltipEl.innerHTML = `<div class="tt-time">${time}</div>${rows.join('')}`;
 
         // Position near the cursor but inside the wrap box. uPlot's
@@ -1243,8 +1321,16 @@ function createVitalsChart(opts) {
             lfhf:  { auto: true },
             hfpct: { auto: true },
         },
+        // Ticks fall on round times of the zone on show (read at each draw, so
+        // a changed zone needs no rebuild); the browser's zone needs no help.
+        tzDate: (ts) => {
+            const zone = getZone();
+            return zone ? uPlot.tzDate(new Date(ts * 1000), zone) : new Date(ts * 1000);
+        },
         axes: [
-            { stroke: axisColor, grid: { stroke: gridColor }, ticks: { stroke: tickColor }, ...axisFontOpt },
+            { stroke: axisColor, grid: { stroke: gridColor }, ticks: { stroke: tickColor }, values: xAxisValues,
+              // Room for the widest label ("10:30 AM"), so neighbours never touch.
+              space: 84, ...axisFontOpt },
             // Left: HR + HRV on their shared range. Right: Movement. Nothing
             // else gets an axis — see SHARED_VITALS_SCALE.
             { scale: SHARED_VITALS_SCALE, side: 3, stroke: axisColor, grid: { show: true, stroke: gridColor }, ticks: { stroke: tickColor }, ...axisFontOpt },
@@ -1321,6 +1407,8 @@ function createVitalsChart(opts) {
         renderNow,
         resize,
         resetZoom,
+        // The zone, language or 12/24 h choice changed: redo the axis labels.
+        refreshTime: () => { if (plot) plot.redraw(false, true); },
         toggleTrack,
         getTrackVisibility: () => ({ ...trackVisibility }),
         isFollowing: () => !userHasZoomed,
@@ -1605,6 +1693,7 @@ class EmfitVitalsCard extends HTMLElement {
             theme: theme === 'emfit' ? 'emfit' : 'ha',
             source: source === 'cloud' || source === 'local' ? source : 'auto',
             default_view: VIEW_IDS.includes(view) ? view : 'period',
+            time_zone: typeof c.time_zone === 'string' && c.time_zone.trim() ? c.time_zone.trim() : null,
         };
         // The chosen view lives for this card instance; a changed default
         // (editor) applies at once, an unchanged one leaves the user's pick.
@@ -1623,6 +1712,16 @@ class EmfitVitalsCard extends HTMLElement {
         this._applyTitle();
         this._applyValueSize();
         this._applyTheme();
+        this._syncTime();
+    }
+
+    // Redraw what shows a time when the zone, language or 12/24 h choice moved.
+    _syncTime() {
+        const key = emfitTimeKey(this._hass, this._config.time_zone);
+        if (key === this._timeKey) return;
+        this._timeKey = key;
+        if (this._chart) this._chart.refreshTime();
+        if (this._rendered && this._statusEl) this._refreshStatus();
     }
 
     set hass(hass) {
@@ -1642,6 +1741,7 @@ class EmfitVitalsCard extends HTMLElement {
         if (hass && this.isConnected) {
             // The labels ride in the theme tokens, so a language change is a re-theme.
             if (!hadHass || this._isDark() !== prevDark || this._lang !== prevLang) this._applyTheme();
+            this._syncTime();
             this._ensureStarted();
         }
     }
@@ -1941,11 +2041,13 @@ class EmfitVitalsCard extends HTMLElement {
         if (!p) return this._t('status.waiting');
         if (p.isPresent) return this._t('status.in_bed_waiting');
         if (!p.fromMs) return this._t('status.not_in_bed');
-        const d = new Date(p.fromMs);
-        const sameDay = d.toDateString() === new Date().toDateString();
+        // "Today" is today in the zone on show, not the browser's.
+        const fmt = (o) => emfitDateFormat(this._hass, o, this._config.time_zone);
+        const day = fmt({ year: 'numeric', month: 'numeric', day: 'numeric' });
+        const sameDay = day.format(p.fromMs) === day.format(Date.now());
         const time = sameDay
-            ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-            : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+            ? fmt({ hour: 'numeric', minute: '2-digit' }).format(p.fromMs)
+            : fmt({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(p.fromMs);
         return this._t('status.not_in_bed_since', { time });
     }
 
@@ -2025,6 +2127,8 @@ class EmfitVitalsCard extends HTMLElement {
             store: this._store,
             host: this,
             tokens: this._tokens || resolveTokens(this._config.theme, this, this._isDark(), this._lang),
+            dateFormat: (o) => emfitDateFormat(this._hass, o, this._config.time_zone),
+            getZone: () => emfitZone(this._hass, this._config.time_zone),
             getFollowSpanMs: () => this._followSpanMs(),
             getFollowRange: (ctx) => this._followRange(ctx),
             onUserZoom: null,
@@ -2175,11 +2279,12 @@ const editorSchema = (t) => {
         dropdown('theme', 'theme', ['ha', 'emfit']),
         dropdown('source', 'source', ['auto', 'cloud', 'local']),
         { name: 'entry_id', selector: { text: {} } },
+        { name: 'time_zone', selector: { text: {} } },
     ];
 };
 
 // Fields with a line of help under them (`editor.help.<name>`).
-const EDITOR_HELP = new Set(['hours', 'default_view', 'source', 'entry_id']);
+const EDITOR_HELP = new Set(['hours', 'default_view', 'source', 'entry_id', 'time_zone']);
 
 const EDITOR_DEFAULTS = { hours: 3, default_view: 'period', value_size: 'small', theme: 'ha', source: 'auto' };
 
@@ -2234,7 +2339,7 @@ class EmfitVitalsCardEditor extends HTMLElement {
         // cover (type, grid_options, ...) ride along untouched.
         const next = Object.assign({}, ev.detail.value);
         // An absent key is the card's "unset" — don't persist empty strings.
-        for (const key of ['title', 'entry_id']) {
+        for (const key of ['title', 'entry_id', 'time_zone']) {
             if (typeof next[key] === 'string' && next[key].trim() === '') delete next[key];
         }
         this._config = next;
@@ -2265,20 +2370,11 @@ function emfitParseUtc(text) {
     return Number.isFinite(ms) ? ms : null;
 }
 
-/** "Sat 5 Dec, 23:16 – Sun 6 Dec, 07:38" in the user's language and HA's zone. */
-function emfitFormatSpan(hass, fromMs, toMs) {
-    const lang = emfitLang(hass);
-    const opts = { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' };
-    const zone = hass && hass.config && hass.config.time_zone;
-    if (zone) opts.timeZone = zone;
-    const tf = hass && hass.locale && hass.locale.time_format;
-    if (tf === '12' || tf === '24') opts.hour12 = tf === '12';
-    let fmt;
-    try {
-        fmt = new Intl.DateTimeFormat(lang, opts);
-    } catch (err) {   // an unknown language tag or zone: fall back to the browser's
-        fmt = new Intl.DateTimeFormat(undefined, { ...opts, timeZone: undefined });
-    }
+/** "Sat 5 Dec, 23:16 – Sun 6 Dec, 07:38" in the user's language and the zone
+ * on show (see emfitZone; `zone` = a card's `time_zone` option, if any). */
+function emfitFormatSpan(hass, fromMs, toMs, zone) {
+    const fmt = emfitDateFormat(hass,
+        { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }, zone);
     if (typeof fmt.formatRange === 'function') return fmt.formatRange(fromMs, toMs);
     return `${fmt.format(fromMs)} – ${fmt.format(toMs)}`;
 }
@@ -2315,9 +2411,7 @@ class EmfitReportPeriodCard extends HTMLElement {
         this._hass = hass;
         const st = hass && hass.states && hass.states[this._config.entity];
         const a = (st && st.attributes) || {};
-        const key = [a.from_utc, a.to_utc, emfitLang(hass),
-            hass && hass.config && hass.config.time_zone,
-            hass && hass.locale && hass.locale.time_format].join('|');
+        const key = [a.from_utc, a.to_utc, emfitTimeKey(hass, this._config.time_zone)].join('|');
         if (key === this._shown) return;
         this._shown = key;
         this._render(emfitParseUtc(a.from_utc), emfitParseUtc(a.to_utc));
@@ -2344,7 +2438,7 @@ class EmfitReportPeriodCard extends HTMLElement {
         const dur = document.createElement('span');
         dur.className = 'dur';
         dur.textContent = ` · ${emfitFormatDuration(this._hass, toMs - fromMs)}`;
-        this._span.append(emfitFormatSpan(this._hass, fromMs, toMs), dur);
+        this._span.append(emfitFormatSpan(this._hass, fromMs, toMs, this._config.time_zone), dur);
     }
 
     getCardSize() { return 1; }
@@ -2473,6 +2567,13 @@ class EmfitSleepReportCard extends HTMLElement {
         if (lang !== this._lang) {
             this._lang = lang;
             emfitLoadLang(hass, lang).then((got) => { if (got) this._render(); });
+        }
+        // A changed zone or 12/24 h choice: the spans on screen are stale.
+        const timeKey = emfitTimeKey(hass, this._config.time_zone);
+        if (timeKey !== this._timeKey) {
+            const had = this._timeKey !== undefined;
+            this._timeKey = timeKey;
+            if (had && !first) this._render();
         }
         // The watched sensor changes when a report is published (a fetch from
         // anywhere: this card, the action, an automation).
@@ -2652,7 +2753,7 @@ class EmfitSleepReportCard extends HTMLElement {
         next.addEventListener('click', () => this._step(1));
         const when = el('div', 'when');
         if (sel) {
-            when.append(emfitFormatSpan(this._hass, sel.from * 1000, sel.to * 1000),
+            when.append(emfitFormatSpan(this._hass, sel.from * 1000, sel.to * 1000, this._config.time_zone),
                 el('span', 'dur', ` · ${emfitFormatDuration(this._hass, (sel.to - sel.from) * 1000)}`));
             if (selIdx === archived.length - 1) when.append(el('span', 'tag', this._t('dash.report.latest')));
         } else {
@@ -2678,12 +2779,7 @@ class EmfitSleepReportCard extends HTMLElement {
         if (this._periods.length) {
             const strip = el('div', 'strip');
             let month = null;
-            const monthFmt = (() => {
-                const opts = { month: 'short' };
-                const zone = this._hass.config && this._hass.config.time_zone;
-                if (zone) opts.timeZone = zone;
-                try { return new Intl.DateTimeFormat(this._lang, opts); } catch (err) { return new Intl.DateTimeFormat(undefined, { month: 'short' }); }
-            })();
+            const monthFmt = emfitDateFormat(this._hass, { month: 'short' }, this._config.time_zone);
             let selBox = null;
             for (const p of this._periods) {
                 const busy = p.id === this._busyId || this._queue.includes(p.id);
@@ -2691,7 +2787,7 @@ class EmfitSleepReportCard extends HTMLElement {
                 const hours = Math.max(0, (p.to - p.from) / 3600);
                 const px = STRIP_MIN_PX + (STRIP_MAX_PX - STRIP_MIN_PX) * Math.min(1, hours / STRIP_FULL_H);
                 box.style.height = `${Math.round(px)}px`;
-                const span = `${emfitFormatSpan(this._hass, p.from * 1000, p.to * 1000)} · ${emfitFormatDuration(this._hass, (p.to - p.from) * 1000)}`;
+                const span = `${emfitFormatSpan(this._hass, p.from * 1000, p.to * 1000, this._config.time_zone)} ·${emfitFormatDuration(this._hass, (p.to - p.from) * 1000)}`;
                 if (!p.archived) {
                     box.classList.add('ghost');
                     if (busy) box.classList.add('busy');
@@ -2842,6 +2938,10 @@ async function emfitBuildSleepView(config, hass) {
         return entities.length ? { type: 'entities', title, state_color: false, entities, grid_options: full } : null;
     };
     const R = (k) => `sleep_report_${k}`;
+    // `time_zone:` on the strategy goes to this integration's own cards. Home
+    // Assistant's cards in the view (tiles, trend graphs) follow the profile.
+    const zoneOpt = config && typeof config.time_zone === 'string' && config.time_zone.trim()
+        ? { time_zone: config.time_zone.trim() } : {};
     const hasReports = Object.keys(E).some((k) => k.startsWith('sleep_report_'));
 
     const now = section(t('dash.now.heading'), 'mdi:bed-outline', [
@@ -2851,13 +2951,13 @@ async function emfitBuildSleepView(config, hass) {
         gauge('respiratory_rate', t('dash.now.breathing'), 0, 30),
         tile('rmssd', t('dash.now.hrv')),
         { type: 'custom:emfit-vitals-card', entry_id: entryId, theme: 'emfit', value_size: 'large',
-          default_view: 'period', grid_options: full },
+          default_view: 'period', ...zoneOpt, grid_options: full },
     ]);
     // One card for the whole report column: it shows any archived period, not
     // only the latest, so it reads the archive itself instead of the sensors.
     const report = hasReports ? section(t('dash.report.heading'), 'mdi:file-chart-outline', [
         { type: 'custom:emfit-sleep-report-card', entry_id: entryId,
-          entity: E[R('time_in_bed_duration')] || E[R('sleep_score')], grid_options: full },
+          entity: E[R('time_in_bed_duration')] || E[R('sleep_score')], ...zoneOpt, grid_options: full },
     ]) : null;
     const trends = hasReports ? section(t('dash.trends.heading'), 'mdi:chart-line', [
         graph(t('dash.trends.score_title'), [[R('sleep_score'), t('dash.trends.score')]]),

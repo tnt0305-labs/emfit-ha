@@ -16,7 +16,7 @@ July 2026. See [Project Status and Disclaimer](#project-status-and-disclaimer).
 > and/or the controller report, up to about a minute late, and goes quiet when
 > its sources do. Do not rely on it for safety monitoring.
 
-![The bundled Sleep dashboard: live heart rate, breathing and in-bed state, the vitals card, Emfit's latest sleep report with sleep stages, and 30-day trends](https://raw.githubusercontent.com/tnt0305-labs/emfit-ha/main/docs/images/dashboard.png)
+![The bundled Sleep dashboard: live heart rate, breathing and in-bed state, the vitals card, a past night's sleep report picked from the period strip, with sleep stages, and 30-day trends](https://raw.githubusercontent.com/tnt0305-labs/emfit-ha/main/docs/images/dashboard.png)
 
 *The bundled Sleep dashboard ([set it up in three lines](#a-ready-made-dashboard)), dark theme.*
 

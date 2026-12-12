@@ -1,0 +1,4 @@
+# Store and check out text as LF everywhere (Windows included), so files
+# copied or archived from any clone match what Home Assistant runs.
+* text=auto eol=lf
+*.png binary

@@ -1,7 +1,9 @@
-"""Manual, response-capable probe for a full Emfit cloud sleep report.
+"""Sleep report actions: fetch one report (latest or a past period),
+import past periods, purge the archive.
 
-The probe is independent of live sensor updates. It deliberately does not
-interpret a response as a finalized night or start a polling schedule.
+A fetch does not interpret a response as a finalized night: Emfit can
+process the same period again later. Automatic fetches after a bed exit
+live in auto_report.py and call the same action.
 """
 
 from __future__ import annotations

@@ -18,6 +18,7 @@ from homeassistant.loader import async_get_integration
 
 from .api import EmfitCloudClient
 from .const import (
+    CONF_AUTO_REPORT,
     CONF_BUFFER_HOURS,
     CONF_HISTORY_DAYS,
     CONF_IMPORT_HISTORY,
@@ -26,12 +27,15 @@ from .const import (
     CONF_STALE_S,
     CONF_TOKEN,
     CONF_WEBHOOK_ID,
+    DEFAULT_AUTO_REPORT,
     DEFAULT_BUFFER_HOURS,
     DEFAULT_HISTORY_DAYS,
     DEFAULT_POLL_INTERVAL,
     DEFAULT_STALE_S,
     DOMAIN,
+    MIN_POLL_INTERVAL,
 )
+from .auto_report import AutoReportFetcher
 from .coordinator import EmfitQsCoordinator
 from .history import HISTORY_KEY, EmfitHistoryImport, async_compress_legacy
 from .local import EmfitLocalFeed
@@ -93,7 +97,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry,
         client,
         device_id,
-        _opt(entry, CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),
+        # Never below the floor agreed with Emfit, even if saved earlier.
+        max(int(_opt(entry, CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)), MIN_POLL_INTERVAL),
         buffer_s,
     )
 
@@ -155,6 +160,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             history.async_start(int(entry.data.get(CONF_HISTORY_DAYS, DEFAULT_HISTORY_DAYS)))
         else:
             history.async_resume_if_needed()
+        if _opt(entry, CONF_AUTO_REPORT, DEFAULT_AUTO_REPORT):
+            entry.async_on_unload(AutoReportFetcher(hass, coordinator).async_start())
     return True
 
 

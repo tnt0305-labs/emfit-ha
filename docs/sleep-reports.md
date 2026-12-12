@@ -7,12 +7,16 @@ webhook and cloud polling behave as before.
 
 The integration exposes 41 numerical fields from Emfit's most recently
 captured cloud sleep-period response: sleep scores and stages, durations,
-awakenings, overnight heart rate and respiration, HRV RMSSD, LF/HF and
+awakenings, overnight heart rate and respiration, HRV (RMSSD), LF/HF and
 recovery metrics. The data is not rescored or restaged in Home Assistant.
 
 - Duration fields are converted from seconds to hours or minutes for display.
-- Scores, percentages, HRV and recovery values are copied from Emfit.
-- A missing or null field stays unknown, not zero.
+- Scores, percentages, HRV and recovery values are copied from Emfit. The
+  Sleep Score has no mathematical upper limit and can exceed 100; it is shown
+  as Emfit sends it. (Emfit's own web application caps the displayed value at
+  100, purely as a presentation choice.)
+- A missing or null field stays unknown, not zero, and so does a 0 that
+  Emfit sends for a value it has not calculated (see below).
 - Report sensors retain the last captured value even when live signals go
   stale. The last archive is reloaded when Home Assistant starts.
 - Sleep stages are **period aggregates** (counts and durations), not a new
@@ -21,9 +25,11 @@ recovery metrics. The data is not rescored or restaged in Home Assistant.
 These are values from Emfit's latest **period**, not necessarily a
 finalized or medically verified night. Emfit may recalculate a period.
 
-**"Latest" means Emfit's last period, deliberately.** If a night is split
-(the sleeper gets up and returns to bed), Emfit records separate periods,
-and the sensors show whichever one ended last. That is the report exactly as
+**"Latest" means Emfit's last period, deliberately.** If the sleeper returns
+to bed within 20 minutes of a bed exit, Emfit adds the new time in bed to the
+same period and, after the next bed exit, processes the whole period again,
+keeping its original start time. A longer absence gives separate periods, and
+the sensors show whichever one ended last. That is the report exactly as
 Emfit gives it; this integration does not stitch periods into a "night".
 Every report sensor carries `period_id`, `from_utc` and `to_utc` attributes,
 so an automation can always tell which period it is looking at.
@@ -34,28 +40,40 @@ leaves its sensor `unknown` rather than removing it, so it fills in if Emfit
 starts (or resumes) sending it. Known case: `measured_activity_min` and
 `measured_activity_max`. Observations in July 2026 listed `_min`/`_max` for all
 four `measured_*` metrics, but responses in December 2026 carry only
-`measured_activity_avg`. Emfit's documentation does not cover these cloud
-fields, so this may be a change on Emfit's side.
+`measured_activity_avg`. This may be a change on Emfit's side.
 
-**Some periods come without a sleep analysis.** For some periods Emfit
-sends time in bed, bed exits and heart rate but no sleep score, time asleep,
-sleep stages, time to fall asleep or awakenings. Those sensors show
-`unknown`. Two cases have been seen in the author's data:
+**A report can be incomplete when it is first available.** Emfit starts
+processing a period after each detected bed exit, and the report is usually
+available within a few minutes. Occasionally there is a processing queue, or
+processing gets stuck, so there is no exact or guaranteed processing time. If
+a sleep report is more than an hour late, it is reasonable to contact Emfit to
+check that everything is working on their side.
+
+Until a period is fully processed, Emfit may send time in bed, bed exits and
+heart rate but no sleep score, time asleep, sleep stages, time to fall asleep
+or awakenings; those sensors show `unknown`. Two cases have been seen in the
+author's data:
 
 - **Short, broken-up periods.** Every period with under about two hours in
   bed and many bed exits (4 of 40 periods).
-- **A report fetched soon after the period ended.** A full night (8 hours in
-  bed), fetched a few minutes after it ended, came back with a score and
-  stages but with every HRV (RMSSD) value 0. The same period then grew by a
-  few minutes, and the next fetch returned it with no sleep analysis at all.
-  This looks like a period Emfit had not finished processing. Fetching again
-  later may return the analysis; that has not been confirmed.
+- **A report fetched soon after the period ended.** One full night (8 hours
+  in bed): fetched a few minutes after it ended, it had a score and stages
+  but no HRV; after a short return to bed it had no sleep analysis at all;
+  about 7 minutes after the extended period ended it was analysed again; and
+  its HRV values were complete about 25 minutes after the end.
 
-In these reports Emfit sends **sleep efficiency 0** and can send **HRV
-(RMSSD) values of 0** (average, morning, evening); the integration passes
-them through unchanged, but read them as "not computed", not as measured
-zeros. They also appear as zeros on trend graphs. The bundled dashboard
-shows a note when the latest report has no sleep analysis.
+That is why the integration fetches the latest report again after each bed
+exit (below), and why the dashboard's **Fetch latest report** button can be
+pressed at any time.
+
+**Values that have not been calculated are not shown as zeros.** Emfit sends
+0 for some values it has not calculated (yet): sleep efficiency, morning and
+evening HRV (RMSSD), and the overnight heart rate, respiration rate and HRV
+(RMSSD) average, minimum and maximum. None of these can really be 0, so the
+integration treats a 0 in those fields as "not available": the sensor is
+`unknown`, and nothing is added to the trend graphs. The archived response
+keeps exactly what Emfit sent. The bundled dashboard shows a note when the
+report it shows has no sleep analysis.
 
 ## Fetch a report
 
@@ -68,15 +86,21 @@ The action accepts optional `config_entry_id`. It can be omitted if exactly
 one **cloud-enabled** Emfit entry exists. Local-push-only entries do not
 provide cloud sleep reports.
 
-The action is manual by default. To run it each morning, create your own
-Home Assistant automation with an appropriate trigger. An example action:
+**Automatic fetching (on by default).** About 10 and 45 minutes after each
+detected bed exit, the integration runs this action by itself, so the sensors
+pick up the processed report, including values Emfit completes later. If bed
+presence is detected again before then, both are cancelled; the next bed exit
+starts over. That is at most two requests per bed exit. Turn it off under
+*Configure* (*Fetch the latest sleep report automatically after each bed
+exit*). To fetch on your own schedule instead, use an automation. An example
+action:
 
 ```yaml
 actions:
   - action: emfit_qs.fetch_sleep_report
 ```
 
-The action downloads `presence/{cloud_device_id}/latest` and publishes
+The action downloads Emfit's latest period and publishes
 new sensor values **only after a successful validated archive write**.
 If a fetch fails, the previously captured report remains available.
 
@@ -96,10 +120,11 @@ the most recently fetched capture.
 ## Import your history
 
 So your trend graphs don't start empty, the integration can fetch your past
-sleep reports once, in the background. With Emfit's permission.
+sleep reports once, in the background. With Emfit's permission. It is
+**opt-in**.
 
-- **At setup**, *Import my past sleep reports* is ticked, with **30 days**.
-  Untick it to skip, or change the days.
+- **At setup**, *Import my past sleep reports* is offered, **unticked**, with
+  **30 days**. Tick it to import, and change the days if you like.
 - **Any time later**, run the action **Emfit QS: Import sleep history**
   (`emfit_qs.import_sleep_history`) with `days` (1–3650) to go further back.
   Reports you already have are never fetched again, so re-running is cheap.
@@ -128,8 +153,9 @@ the latest and retention treats old nights as old.
 
 ## Privacy and storage
 
-Complete response JSON (including time-series data) stays on the local
-Home Assistant filesystem under:
+Sleep reports are **stored locally** and are **included in your Home
+Assistant backups**. The complete response JSON (including time-series data)
+stays on the local Home Assistant filesystem under:
 
 `/config/emfit_qs_reports/<cloud_device_id>/`
 
@@ -160,8 +186,9 @@ Only bounded, known scalar fields and report timestamps are exposed
 as sensor states/attributes. No account credentials, device IDs, personal
 sleep reports or API tokens are included in this repository.
 
-The retrospective report API is based on observed Emfit cloud responses,
-not on-device sleep-state estimates. The local REST push remains untouched.
+The report values are Emfit's cloud analysis of the period, not the
+device's on-board sleep-state estimates. The local REST push remains
+untouched.
 
 ## Notes for maintainers
 
@@ -171,12 +198,12 @@ not on-device sleep-state estimates. The local REST push remains untouched.
   `services.py` (actions), `websocket.py` (the period list and one period's
   values, for the dashboard card), `sensor.py` (41 report sensors + the
   import's progress sensor).
-- History: Emfit's `presence/{device}/{period_id}` returns any past period,
-  and every report carries `navigation_data`, the index of all periods.
+- History: Emfit's cloud returns any past period by its ID, and every
+  report carries `navigation_data`, the index of all periods.
   Emfit agreed to an optional one-time import (2026-12-03). The two scripts
   in `dev/` were the prototype and remain for manual use.
 - Changing the cloud report schema should be reviewed against actual Emfit
   responses; unknown fields are archived but are not automatically exposed.
-- Data is only fetched when the user asks: the latest report through the
-  action (or their own automation), history through the setup checkbox or
-  the import action.
+- The latest report is fetched after each bed exit (an option, on by
+  default) and whenever the user asks; history only through the opt-in setup
+  checkbox or the import action. The automatic fetch is `auto_report.py`.

@@ -13,8 +13,10 @@ July 2026. See [Project Status and Disclaimer](#project-status-and-disclaimer).
 -->
 
 > ⚠ **Not a medical device, and not an alarm.** It shows what the Emfit cloud
-> and/or the controller report, up to about a minute late, and goes quiet when
-> its sources do. Do not rely on it for safety monitoring.
+> and/or the controller report, always with some delay (see
+> [How the data behaves](#how-the-data-behaves-observations-from-one-installation)),
+> and goes quiet when its sources do. Values are algorithmically generated
+> estimates. Do not rely on it for safety monitoring.
 
 ![The bundled Sleep dashboard: live heart rate, breathing and in-bed state, the vitals card, a past night's sleep report picked from the period strip, with sleep stages, and 30-day trends](https://raw.githubusercontent.com/tnt0305-labs/emfit-ha/main/docs/images/dashboard.png)
 
@@ -24,16 +26,16 @@ Two pieces, one install:
 
 - `custom_components/emfit_qs/` — one entry per mat, fed by either or both of:
   - **the Emfit cloud**: the config flow takes the user's Emfit QS
-    email/password, performs the same login the Emfit web dashboard uses
-    (`POST https://qs-api.emfit.com/api/v1/login` → bearer JWT, ~7-day
-    lifetime), and polls at a configurable, deliberately polite interval
-    (default 30 s). Adds HRV, and refills the history after an HA restart.
+    email and password, and the integration polls at a configurable,
+    deliberately polite interval (30 s at the fastest). Adds HRV, and refills
+    the history after an HA restart.
   - **local push**: the controller's REST API setting POSTs each reading to an
     HA webhook (every 20 s at its fastest, and at once on state changes). No
     cloud involved. See *Local push* below.
 
-  Entities for HR / RR / activity / bed presence (+ HRV with the cloud; sleep
-  state, heart-rate status and leaving-bed with local push), each
+  Entities for HR / RR / movement activity / bed presence (+ HRV with the
+  cloud; sleep state, heart-rate status and intention to leave bed with local
+  push), each
   with a `source` attribute, plus a rolling in-memory buffer served to the
   card over a websocket command.
 - `custom_components/emfit_qs/frontend/emfit-vitals-card.js` — self-contained
@@ -42,6 +44,31 @@ Two pieces, one install:
   every dashboard, so there is no resource to add. uPlot (MIT,
   `frontend/LICENSE-uPlot.txt`) is inlined, so the card loads nothing from the
   internet.
+
+## EMFIT Cloud Service and Second-Hand Devices
+
+This community integration is free and open-source software. However, this does not mean that access to the EMFIT Cloud service is free of charge or included indefinitely with every EMFIT device.
+
+Cloud service availability, usage rights, included service periods and applicable fees depend on the terms under which the individual device was originally supplied and any applicable subsequent service agreements.
+
+- Some devices have been supplied with Cloud access free of charge until further notice.
+- Other devices have a defined initial service period, after which recurring service fees apply.
+- Devices originally supplied for research, OEM integration or other specific commercial purposes may be subject to different service and registration conditions.
+
+### Important when purchasing second-hand devices
+
+If you are considering purchasing an EMFIT device through eBay or another second-hand marketplace, please be aware that:
+
+- Ownership of the physical device does not automatically establish entitlement to the EMFIT Cloud service.
+- Some devices may not be eligible for re-registration or transfer to a new user account.
+- Even an unused or previously unregistered device may have been supplied with only a limited Cloud service period.
+- Purchasing a device second-hand does not automatically restart or extend any included Cloud service period.
+
+We strongly recommend contacting EMFIT with the device's serial number before purchasing a second-hand device if you intend to use its Cloud functionality.
+
+This community integration does not grant, extend or modify any entitlement to EMFIT Cloud services.
+
+Local data transfer without the EMFIT Cloud is a separate functionality, subject to the capabilities, firmware and configuration of the individual device.
 
 ## Install
 
@@ -75,7 +102,9 @@ Then:
 
 1. Restart Home Assistant (the integration only loads on a core restart).
 2. If your mat announces itself on the network, Home Assistant shows it under
-   Settings → Devices & services → **Discovered**: click **Add**. Otherwise:
+   Settings → Devices & services → **Discovered**: click **Add**. Adding it
+   replaces any push target (REST API destination) already set on the
+   device; the confirmation dialog says so before anything is changed. Otherwise:
    Settings → Devices & services → Add integration → **EMFIT QS Community**, then pick
    *Emfit cloud*, *Emfit cloud and local push*, or *Local push only*. The cloud
    needs your Emfit QS email and password and the **device ID**: the long
@@ -89,9 +118,10 @@ Upgrading from a manual install that used `/local/emfit-vitals-card.js`: remove
 that dashboard resource and the file in `/config/www/`. Until you do, the old
 copy may load first and win.
 
-Entities: heart rate, respiratory rate, activity, bed presence; HRV (RMSSD)
-with the cloud; sleep state, heart-rate status and leaving-bed with
-local push. The poll interval, the history buffer (1–48 h) and turning local
+Entities: heart rate estimate, respiration rate estimate, movement activity,
+bed presence; HRV (RMSSD) with the cloud; sleep state estimate, heart-rate
+status and indication of intention to leave bed with local push. Physiological
+values and sleep classifications are algorithmically generated estimates. The poll interval, the history buffer (1–48 h) and turning local
 push on for an existing cloud entry are under the integration's *Configure*.
 
 ## Local push
@@ -100,8 +130,13 @@ The controller has a REST API page at `http://<controller-ip>/sleep_config.html`
 with a single **Server URL**. Set it to the webhook URL the integration shows
 (after setup, and in *Configure*), leave *Use HTTPS* off, save, and press
 *Refresh status*: it should say OK. The URL may include a port (tested
-2026-11-11). Optional: set a token in the integration and the same value on
-the controller as a Bearer token or custom header.
+2026-11-11).
+
+Local push is plain HTTP. **Use it only within a trusted private network**,
+and do not expose Home Assistant's receiving address to the public internet.
+A token is **strongly recommended**: set one in the integration and the same
+value on the controller as a Bearer token or custom header, and readings
+without it are refused. (Discovery, above, sets a token for you.)
 
 Things to know:
 
@@ -149,7 +184,7 @@ dialog at all, since HA won't rewrite a file it didn't author.
 | `entry_id` | first entry | which Emfit config entry to read, if several |
 | `source` | `auto` | with both feeds: `auto` = cloud history with local fill (see *Local push*); `cloud` or `local` = that feed only |
 | `hours` | `3` | width of the follow-latest window (capped by the integration's buffer); also the presence-period view's fallback when the buffer has no time in bed |
-| `default_view` | `period` | what the chart frames when it opens; chips beside the chart switch it at any time. `period` = Emfit's current presence period, from when this stretch in bed began (with the bed empty: the last stretch in the buffer); `10m` / `1h` = that much before the newest reading; `hours` = the `hours` window. All of them follow new readings until you pan or zoom (⟲ Live returns) |
+| `default_view` | `period` | what the chart frames when it opens; chips beside the chart switch it at any time. `period` = Emfit's current presence period, from when this stretch in bed began (while bed presence is not detected: the last stretch in the buffer); `10m` / `1h` = that much before the newest reading; `hours` = the `hours` window. All of them follow new readings until you pan or zoom (⟲ Live returns) |
 | `title` | none | header text |
 | `time_zone` | your HA profile | which zone the times are shown in. Left out, the card follows the **Time zone** setting in your Home Assistant user profile (your browser's zone, or the server's, meaning the zone set for the home under Settings → System → General). To pin one: `browser`, `server`, `UTC`, or a zone name such as `Europe/Helsinki` |
 | `value_size` | `small` | `small` = live value inline on each legend chip, all in the header; `large` = value stacked over its label as a readout tile for wall tablets read at a distance, with the tiles on their own row and the secondary chips + reset moved to a legend strip under the chart (Emfit's arrangement, and it keeps a wide readout row from pushing the reset chip onto a second line) |
@@ -160,39 +195,42 @@ mirrored to the chart because uPlot paints to canvas and can't read `var()`), so
 a future user-supplied palette means overriding token values rather than adding
 another theme branch.
 
-## How the data behaves (learned the hard way)
+## How the data behaves (observations from one installation)
 
-Measured on one Emfit QS over months of nightly use. Worth knowing before you
-build automations on these entities:
+What follows is the author's own testing with one Emfit QS, one installation,
+configuration and firmware version. These are observations, not EMFIT product
+specifications. Worth knowing before you build automations on these entities:
 
-- **The cloud is about a minute behind.** Data points reach the cloud ~1 min
-  after measurement, so "live" here means "as of a minute ago". Readings older
-  than 3 min are blanked rather than shown; an old heart rate says nothing
-  about now. HRV comes in ~3-minute epochs that the cloud fills in late.
-- **Bed presence lags the person.** Compared
-  with a bedroom camera, the mat registers someone getting into bed about a
-  minute late (median 63 s) and getting out about half a minute late (median
-  32 s, sometimes minutes). The mat appears to confirm presence for a while
-  before reporting it. For a wellness view, "within a minute" is fine. If you need
-  precise in/out times (for example, counting brief exits), time them with
-  another sensor such as a camera and use the mat to confirm.
-- **"Not present" means the mat lost the signal, not that the bed is empty.**
-  The mat senses contact with a body, not location. Someone who shifts off the
-  sensor while still in bed reads as absent: of eight long "absences" checked
-  against camera footage, all eight were the person still in bed. Do not build
-  a "left the bed" alarm on the presence sensor alone. (These were checked
-  before October 2026; device settings and firmware have changed since, and
-  the effect has not been measured.)
-- **While nobody is on the mat, the cloud's data endpoint answers HTTP 400.**
-  The `monitor/{device}/since/…` call returns `400 Incorrect params` for the
-  whole time the bed is empty. Before v0.2.0 that turned every empty bed into
-  *unavailable* entities; now the integration reads presence first and treats
-  that 400 as "no session" (buffer kept, presence off), and after the first
-  one asks for data only every 10 minutes until the mat reports someone present
-  again.
+- **Cloud data is delayed.** Data displayed through the cloud is delayed. In
+  the author's own testing, this delay was typically around one minute. Actual
+  delays may vary depending on device configuration, firmware, network
+  conditions, cloud processing and the integration's polling interval. Longer
+  delays and missing data are possible. Readings older than 3 min are blanked
+  rather than shown; an old heart rate says nothing about now. HRV arrived in
+  ~3-minute epochs that the cloud filled in late.
+- **Bed presence is an algorithmically determined state.** The EMFIT sensor
+  detects mechanical activity transmitted through the mattress, including
+  movements associated with cardiac and respiratory activity. Bed presence is
+  inferred from the available signal. Sensor placement, mattress
+  characteristics, body position, movement and other conditions may affect
+  detection. Incorrect presence or absence indications are possible. An
+  absence indication does not necessarily mean that the bed is empty. Do not
+  build a "left the bed" alarm on the presence sensor alone.
+- **Bed presence timing, as measured here.** Compared with a bedroom camera,
+  presence was registered about a minute after getting into bed (median 63 s)
+  and absence about half a minute after getting out (median 32 s, sometimes
+  minutes). For a wellness view that is fine. If you need precise in/out
+  times (for example, counting brief exits), time them with another sensor
+  such as a camera and use the mat to confirm.
+- **Earlier test results (historical).** Of eight long absence indications
+  checked against camera footage before October 2026, all eight were the
+  person still in bed, shifted off the sensor. Device settings and firmware
+  have changed since, and this has not been measured again.
+- **Polite to Emfit's servers.** The integration identifies itself to Emfit,
+  polls at most every 30 s with one poller per household, and asks for data
+  only every 10 minutes while bed presence is not detected.
 - **The buffer is in memory.** A Home Assistant restart refetches the whole
   history window from the cloud (chunky at 24–48 h).
-
 
 ## Optional cloud sleep reports
 
@@ -201,13 +239,28 @@ Emfit's latest sleep-period response. The action adds **41 nightly report
 sensors** (sleep scores/stages, HRV, overnight heart rate, respiration and
 recovery) alongside the existing live sensors, without changing local push
 or the Lovelace card. Home Assistant does **not** calculate new sleep
-stages or scores. The action is manual by default; no schedule is enabled.
+stages or scores.
 
-At setup, the integration offers to **import your past month** of reports
-once, in the background (ticked by default; go further back any time with
-the *Import sleep history* action). It fetches one report every few seconds,
-never one it already has, and backs off if Emfit asks it to. Reports are
-stored compressed, with a retention option and a purge action.
+Emfit usually processes a sleep period within a few minutes of a detected bed
+exit, but there is no guaranteed processing time, and some values (such as
+HRV) can complete later. A return to bed within 20 minutes is added to the
+same period, which Emfit processes again after the next bed exit. So the
+first version of a report may not be complete: by default the integration
+fetches the latest report on its own about 10 and 45 minutes after each bed
+exit (a return to bed cancels both; turn it off under *Configure*), and the
+dashboard's **Fetch latest report** button fetches it again at any time.
+Values Emfit has not calculated are shown as unknown, never as zero. The
+Sleep Score has no upper limit and can exceed 100; it is shown as Emfit sends
+it.
+
+At setup, the integration offers to **import your past sleep reports** once,
+in the background. This is opt-in (unticked by default; it can also be run
+later with the *Import sleep history* action). It fetches one report every few
+seconds, never one it already has, and backs off if Emfit asks it to.
+
+Reports are **stored locally**, compressed, in Home Assistant's configuration
+folder, so they are also included in your Home Assistant backups. There is a
+retention option and a purge action.
 
 See [sleep-report documentation](docs/sleep-reports.md) for field provenance,
 the history import, privacy, archive location, restart behavior and an
@@ -230,8 +283,11 @@ yours.
   scores remain Emfit's, not local estimates.
 - Browsers never talk to Emfit's servers; only the integration does. One
   poller per household regardless of how many dashboards are open.
-- The cloud side uses only the API that Emfit's own web app uses, as observed
-  in a browser. Local push uses the controller's own REST API setting.
+- The cloud side uses the API of Emfit's own web application. It is not a
+  documented public API intended for third-party integrations: Emfit allows
+  its use for this community project but cannot guarantee its continued
+  availability or compatibility. Local push uses the controller's own REST API
+  setting.
 - Credentials live in the HA config entry (server side), never in the browser.
 
 ## Project Status and Disclaimer

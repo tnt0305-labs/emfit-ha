@@ -23,8 +23,9 @@
           "history_days": "How far back (days)"
         },
         "data_description": {
-          "import_history": "Home Assistant fetches your past sleep reports from the Emfit cloud and adds them to its history, so the trend graphs start full. This runs once, in the background, one report every few seconds, so a month takes a few minutes. Each report takes about 60 KB of storage. You can import more later with the action 'Emfit QS: Import sleep history'.",
-          "history_days": "The default is 30 days; the maximum is 3650."
+          "import_history": "Off by default. Home Assistant fetches your past sleep reports from the Emfit cloud and adds them to its history, so the trend graphs start full. This runs once, in the background, one report every few seconds, so a month takes a few minutes. Reports are stored in Home Assistant's configuration folder (about 60 KB each) and are included in Home Assistant backups. You can import more later with the action 'Emfit QS: Import sleep history'.",
+          "history_days": "The default is 30 days; the maximum is 3650.",
+          "poll_interval": "At least 30 seconds."
         }
       },
       "both": {
@@ -40,16 +41,17 @@
           "history_days": "How far back (days)"
         },
         "data_description": {
-          "import_history": "Home Assistant fetches your past sleep reports from the Emfit cloud and adds them to its history, so the trend graphs start full. This runs once, in the background, one report every few seconds, so a month takes a few minutes. Each report takes about 60 KB of storage. You can import more later with the action 'Emfit QS: Import sleep history'.",
-          "history_days": "The default is 30 days; the maximum is 3650."
+          "import_history": "Off by default. Home Assistant fetches your past sleep reports from the Emfit cloud and adds them to its history, so the trend graphs start full. This runs once, in the background, one report every few seconds, so a month takes a few minutes. Reports are stored in Home Assistant's configuration folder (about 60 KB each) and are included in Home Assistant backups. You can import more later with the action 'Emfit QS: Import sleep history'.",
+          "history_days": "The default is 30 days; the maximum is 3650.",
+          "poll_interval": "At least 30 seconds."
         }
       },
       "local": {
         "title": "Emfit QS local push",
-        "description": "The Emfit device will POST each reading to Home Assistant. Enter its serial number. A token is optional: if you set one, give the device the same value as a Bearer token or a custom header.",
+        "description": "The Emfit device will POST each reading to Home Assistant. Enter its serial number. Use local push only inside a trusted private network: Home Assistant's receiving address must not be reachable from the internet. A token is strongly recommended: give the device the same value as a Bearer token or a custom header, and only readings carrying it are accepted.",
         "data": {
           "serial_number": "Serial number",
-          "token": "Token (optional)"
+          "token": "Token (strongly recommended)"
         }
       },
       "reauth_confirm": {
@@ -61,7 +63,7 @@
       },
       "discovery_confirm": {
         "title": "Emfit QS found",
-        "description": "Found Emfit QS **{serial}** at {host} (firmware {fw}).\n\nSubmit, and Home Assistant sets the Emfit device to send its readings here, with a private token so only this device is accepted. Nothing to copy or type. This replaces any push target already set on the device; the Emfit app keeps working."
+        "description": "Found Emfit QS **{serial}** at {host} (firmware {fw}).\n\n**Submitting replaces any push target (REST API destination) already set on this Emfit device.** Home Assistant then sets the device to send its readings here, with a private token so only this device is accepted. Nothing to copy or type. The Emfit app and cloud keep working. Use this only on a trusted private network."
       }
     },
     "create_entry": {
@@ -93,12 +95,15 @@
           "buffer_hours": "History buffer (hours)",
           "local_push": "Also use local push from the Emfit device",
           "serial_number": "Emfit device serial number (needed to turn on local push)",
-          "token": "Local push token (optional)",
+          "token": "Local push token (strongly recommended)",
           "stale_seconds": "Local push timeout (seconds)",
-          "report_retention_days": "Keep archived cloud sleep reports for (days; 0 = forever)"
+          "report_retention_days": "Keep archived cloud sleep reports for (days; 0 = forever)",
+          "auto_fetch_report": "Fetch the latest sleep report automatically after each bed exit"
         },
         "data_description": {
-          "report_retention_days": "Reports older than this are deleted automatically (the newest is always kept). For a one-off cleanup, use the action 'Emfit QS: Purge old sleep reports'. Home Assistant's long-term statistics are not affected."
+          "report_retention_days": "Reports older than this are deleted automatically (the newest is always kept). For a one-off cleanup, use the action 'Emfit QS: Purge old sleep reports'. Home Assistant's long-term statistics are not affected.",
+          "auto_fetch_report": "Emfit processes a sleep period within minutes of a bed exit, and some values (such as HRV) can complete later. Home Assistant fetches the report about 10 and 45 minutes after each bed exit; a return to bed cancels both, because Emfit adds a return within 20 minutes to the same period and processes it again at the next bed exit.",
+          "poll_interval": "At least 30 seconds."
         }
       }
     },
@@ -109,19 +114,19 @@
   "entity": {
     "sensor": {
       "heart_rate": {
-        "name": "Heart rate"
+        "name": "Heart rate estimate"
       },
       "respiratory_rate": {
-        "name": "Respiratory rate"
+        "name": "Respiration rate estimate"
       },
       "activity": {
-        "name": "Activity"
+        "name": "Movement activity"
       },
       "rmssd": {
-        "name": "HRV RMSSD"
+        "name": "HRV (RMSSD)"
       },
       "sleep_state": {
-        "name": "Sleep state"
+        "name": "Sleep state estimate"
       },
       "heart_rate_status": {
         "name": "Heart rate status"
@@ -142,14 +147,14 @@
         "name": "Bed presence"
       },
       "intention_to_leave_bed": {
-        "name": "Leaving bed"
+        "name": "Indication of intention to leave bed"
       }
     }
   },
   "services": {
     "fetch_sleep_report": {
       "name": "Fetch full sleep report",
-      "description": "Fetch the full report for the latest sleep period from the Emfit cloud, save it in Home Assistant's storage and update the 41 sleep report sensors. Reports are fetched only when you run this action.",
+      "description": "Fetch the full report for the latest sleep period from the Emfit cloud, save it in Home Assistant's storage and update the 41 sleep report sensors. Unless turned off in the integration options, this also runs on its own about 10 and 45 minutes after each bed exit.",
       "fields": {
         "config_entry_id": {
           "name": "Emfit cloud integration",

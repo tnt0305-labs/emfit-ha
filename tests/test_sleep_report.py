@@ -76,6 +76,34 @@ class SleepReportTests(unittest.TestCase):
         result = report.prepare_report(p, DEVICE, FETCHED_AT)
         self.assertIsNone(result["scalars"]["sleep_score"])
 
+    def test_uncalculated_zeros_are_unknown_real_zeros_stay(self):
+        p = sample_payload()
+        p.update({
+            "sleep_efficiency": 0, "hrv_rmssd_morning": 0, "hrv_rmssd_evening": 0.0,
+            "measured_rmssd_avg": 0, "measured_hr_avg": 0,
+            "bed_exit_count": 0, "sleep_class_rem_percent": 0, "sleep_score": 104,
+        })
+        s = report.prepare_report(p, DEVICE, FETCHED_AT)["scalars"]
+        for key in ("sleep_efficiency", "hrv_rmssd_morning", "hrv_rmssd_evening",
+                    "measured_rmssd_avg", "measured_hr_avg"):
+            self.assertIsNone(s[key], key)
+        self.assertEqual(s["bed_exit_count"], 0)  # a real count of zero
+        self.assertEqual(s["sleep_class_rem_percent"], 0)
+        self.assertEqual(s["sleep_score"], 104)  # no upper limit, not capped
+        self.assertEqual(report.report_value("hrv_rmssd_morning", 41.5), 41.5)
+
+    def test_uncalculated_zeros_stay_out_of_statistics_but_in_the_archive(self):
+        p = sample_payload()
+        p.update({"time_end": 1000, "hrv_rmssd_morning": 0, "sleep_efficiency": 0})
+        with tempfile.TemporaryDirectory() as root:
+            saved = report.write_report(root, p, DEVICE, FETCHED_AT)
+            [(_end, values)] = report.archived_period_values(root, DEVICE)
+            self.assertNotIn("hrv_rmssd_morning", values)
+            self.assertNotIn("sleep_efficiency", values)
+            self.assertEqual(values["sleep_score"], 73)
+            envelope = report.read_envelope(Path(saved["saved_file"]))
+            self.assertEqual(envelope["response"]["hrv_rmssd_morning"], 0)
+
     def test_api_error_is_rejected(self):
         p = sample_payload()
         p["error"] = "upstream_error"

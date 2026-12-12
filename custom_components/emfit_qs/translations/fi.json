@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "EMFIT QS Community",
-        "description": "Valitse, mistä Home Assistant saa mittaustiedot. Paikallinen tiedonsiirto määritetään Emfit-laitteen REST API -asetuksissa. Pilvipalvelu tarjoaa lisäksi sykevälivaihtelutiedot (HRV) ja täydentää mittaushistorian Home Assistantin uudelleenkäynnistyksen jälkeen.",
+        "description": "Valitse, mistä Home Assistant saa mittaustiedot. Paikallinen tiedonsiirto määritetään Emfit-laitteen REST API -asetuksissa. Pilvipalvelu tarjoaa lisäksi sykevaihtelutiedot (HRV) ja täydentää mittaushistorian Home Assistantin uudelleenkäynnistyksen jälkeen.",
         "menu_options": {
           "cloud": "Emfit-pilvipalvelu",
           "both": "Emfit-pilvipalvelu ja paikallinen tiedonsiirto",
@@ -23,7 +23,6 @@
           "history_days": "Tuotavan unihistorian pituus (päivää)"
         },
         "data_description": {
-          "import_history": "Home Assistant hakee aiemmat uniraportit Emfitin pilvipalvelusta. Tuonti tapahtuu taustalla. Raportit haetaan yksi kerrallaan muutaman sekunnin välein, joten kuukauden tietojen tuonti kestää muutaman minuutin. Yksi raportti vie noin 60 kt tallennustilaa. Voit tuoda lisää raportteja myöhemmin toiminnolla ”Emfit QS: Tuo unihistoria”.",
           "history_days": "Oletusarvo on 30 päivää. Enimmäisaika on 3 650 päivää."
         }
       },
@@ -40,16 +39,13 @@
           "history_days": "Tuotavan unihistorian pituus (päivää)"
         },
         "data_description": {
-          "import_history": "Home Assistant hakee aiemmat uniraportit Emfitin pilvipalvelusta. Tuonti tapahtuu taustalla. Raportit haetaan yksi kerrallaan muutaman sekunnin välein, joten kuukauden tietojen tuonti kestää muutaman minuutin. Yksi raportti vie noin 60 kt tallennustilaa. Voit tuoda lisää raportteja myöhemmin toiminnolla ”Emfit QS: Tuo unihistoria”.",
           "history_days": "Oletusarvo on 30 päivää. Enimmäisaika on 3 650 päivää."
         }
       },
       "local": {
         "title": "Emfit QS: paikallinen tiedonsiirto",
-        "description": "Emfit-laite lähettää mittaustiedot Home Assistantille POST-pyyntöinä. Anna laitteen sarjanumero. Tunniste (token) on valinnainen. Jos käytät tunnistetta, aseta sama arvo Emfit-laitteen asetuksissa joko Bearer-tunnisteeksi tai mukautetun otsakekentän arvoksi.",
         "data": {
-          "serial_number": "Sarjanumero",
-          "token": "Tunniste (valinnainen)"
+          "serial_number": "Sarjanumero"
         }
       },
       "reauth_confirm": {
@@ -61,7 +57,7 @@
       },
       "discovery_confirm": {
         "title": "Emfit QS löytyi",
-        "description": "Emfit QS **{serial}** löytyi osoitteesta {host} (laiteohjelmisto {fw}).\n\nVahvista käyttöönotto. Home Assistant määrittää Emfit-laitteen lähettämään mittaustiedot suoraan Home Assistantiin ja luo yhteydelle yksilöllisen tunnisteen. Näin vain tämän laitteen lähetykset hyväksytään. Sinun ei tarvitse kopioida tai kirjoittaa mitään. Jos laitteelle on jo asetettu vastaanotto-osoite, se korvataan. Emfit-sovellus toimii edelleen normaalisti."
+        "description": "Emfit QS **{serial}** löytyi osoitteesta {host} (laiteohjelmisto {fw}).\n\nVahvista käyttöönotto. Home Assistant määrittää Emfit-laitteen lähettämään mittaustiedot suoraan Home Assistantiin ja luo yhteydelle yksilöllisen tunnisteen. Näin vain tämän laitteen lähetykset hyväksytään. Sinun ei tarvitse kopioida tai kirjoittaa mitään. **Jos laitteelle on jo asetettu vastaanotto-osoite, se korvataan.** Emfit-sovellus toimii edelleen normaalisti."
       }
     },
     "create_entry": {
@@ -93,7 +89,6 @@
           "buffer_hours": "Mittaushistorian pituus (tuntia)",
           "local_push": "Käytä myös paikallista tiedonsiirtoa",
           "serial_number": "Emfit-laitteen sarjanumero (tarvitaan paikalliseen tiedonsiirtoon)",
-          "token": "Paikallisen tiedonsiirron tunniste (valinnainen)",
           "stale_seconds": "Paikallisen tiedonsiirron aikakatkaisu (sekuntia)",
           "report_retention_days": "Säilytysaika (päivää)"
         },
@@ -109,19 +104,19 @@
   "entity": {
     "sensor": {
       "heart_rate": {
-        "name": "Syke"
+        "name": "Sykearvio"
       },
       "respiratory_rate": {
-        "name": "Hengitystiheys"
+        "name": "Hengitystiheysarvio"
       },
       "activity": {
-        "name": "Aktiivisuus"
+        "name": "Liikeaktiivisuus"
       },
       "rmssd": {
-        "name": "HRV RMSSD"
+        "name": "HRV (RMSSD)"
       },
       "sleep_state": {
-        "name": "Unen tila"
+        "name": "Unen tilan arvio"
       },
       "heart_rate_status": {
         "name": "Sykkeen tila"
@@ -139,17 +134,17 @@
     },
     "binary_sensor": {
       "bed_presence": {
-        "name": "Sängyssäolo"
+        "name": "Vuoteessaolo"
       },
       "intention_to_leave_bed": {
-        "name": "Poistumassa sängystä"
+        "name": "Viitteitä vuoteesta poistumisaikeesta"
       }
     }
   },
   "services": {
     "fetch_sleep_report": {
       "name": "Hae uniraportti",
-      "description": "Hakee Emfitin pilvipalvelusta uusimman unijakson koko raportin ja tallentaa sen Home Assistantin tallennustilaan. Samalla päivitetään 41 uniraporttianturia. Raportti haetaan vain, kun käynnistät tämän toiminnon.",
+      "description": "Hakee Emfitin pilvipalvelusta uusimman unijakson koko raportin ja tallentaa sen Home Assistantin tallennustilaan. Samalla päivitetään 41 uniraporttianturia.",
       "fields": {
         "config_entry_id": {
           "name": "Emfit-pilvipalvelun integraatio",

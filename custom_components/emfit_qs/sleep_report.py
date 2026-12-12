@@ -56,6 +56,19 @@ _NUMERIC_FIELDS = (
     for metric in ("hr", "rr", "activity", "rmssd")
     for measure in ("avg", "min", "max")
 )
+# Fields where Emfit sends 0 for a value it has not calculated (yet): a
+# report fetched soon after the period ends has HRV 0 ms and efficiency 0
+# until processing completes. None of them can really be 0 for a person in
+# bed, so 0 is read as "not available", never shown or charted as a
+# measurement. The archive keeps Emfit's response unchanged.
+_ZERO_MEANS_MISSING = frozenset(
+    ("sleep_efficiency", "hrv_rmssd_morning", "hrv_rmssd_evening")
+    + tuple(
+        f"measured_{metric}_{measure}"
+        for metric in ("hr", "rr", "rmssd")
+        for measure in ("avg", "min", "max")
+    )
+)
 _SERIES_FIELDS = (
     "measured_datapoints", "sleep_epoch_datapoints", "hrv_rmssd_datapoints",
     "tossnturn_datapoints", "bed_exit_periods", "navigation_data",
@@ -95,6 +108,16 @@ def _is_number(value: Any) -> bool:
     if isinstance(value, int):
         return True
     return isinstance(value, float) and math.isfinite(value)
+
+
+def report_value(key: str, value: Any) -> Any:
+    """A report field as a value to show: None when it is missing, not a
+    number, or a 0 that means Emfit has not calculated it."""
+    if not _is_number(value):
+        return None
+    if value == 0 and key in _ZERO_MEANS_MISSING:
+        return None
+    return value
 
 
 def _safe_identity(value: Any) -> bool:
@@ -138,8 +161,10 @@ def prepare_report(
 ) -> dict[str, Any]:
     """Validate an observed sleep-period response and return bounded metadata.
 
-    Values are carried through as reported by Emfit. Missing values stay
-    missing, and invalid values are indicated rather than invented.
+    Values are carried through as reported by Emfit, except a 0 in a field
+    Emfit leaves at 0 until it is calculated (see _ZERO_MEANS_MISSING), which
+    becomes None. Missing values stay missing, and invalid values are
+    indicated rather than invented.
     """
     device = validate_device_id(device_id)
     fetch_time = _validate_fetch_time(fetched_at_utc)
@@ -194,7 +219,7 @@ def prepare_report(
             continue
         value = payload[key]
         if value is None or _is_number(value):
-            scalars[key] = value
+            scalars[key] = report_value(key, value)
         else:
             scalars[key] = None
             invalid_fields.append(key)
@@ -548,7 +573,8 @@ def archived_period_values(config_dir: str, device_id: str) -> list[tuple[float,
     """(period end epoch-s, numeric fields) for every archived period.
 
     One entry per period id: the newest capture of that period wins. Only
-    the allowlisted numeric fields are returned, copied as Emfit sent them.
+    the allowlisted numeric fields are returned, as Emfit sent them, minus
+    the not-yet-calculated zeros (report_value).
     """
     device = validate_device_id(device_id)
     device_root = Path(config_dir) / ARCHIVE_DIRECTORY / device
@@ -572,7 +598,10 @@ def archived_period_values(config_dir: str, device_id: str) -> list[tuple[float,
         pid = payload.get("id")
         if not _is_number(end) or pid is None:
             continue
-        values = {k: payload[k] for k in _NUMERIC_FIELDS if _is_number(payload.get(k))}
+        values = {
+            k: v for k in _NUMERIC_FIELDS
+            if (v := report_value(k, payload.get(k))) is not None
+        }
         key = str(pid)
         if key not in best or mtime > best[key][1]:
             best[key] = (float(end), mtime, values)

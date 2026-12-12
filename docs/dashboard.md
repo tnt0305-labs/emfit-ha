@@ -23,6 +23,11 @@ no entity IDs to type.
 That's all. The view is built each time it opens, from the entities the
 integration created, whatever they are called.
 
+At the top of the view is a short notice, worded by Emfit: physiological
+values, sleep stages and other derived parameters are algorithmically
+generated estimates, and the Sleep Score is a motivational wellness
+indicator, not a validated measure of sleep quality or health.
+
 **As a view in a dashboard you already have:** in that dashboard's raw
 configuration, add this under `views:`
 
@@ -78,7 +83,9 @@ longer than *In bed*.
   another, a few seconds apart. This needs an administrator account.
 - **The arrows** step to the earlier or later saved period.
 - **The cloud button** fetches Emfit's latest report, as the
-  `emfit_qs.fetch_sleep_report` action does.
+  `emfit_qs.fetch_sleep_report` action does. The integration also fetches it
+  by itself after each bed exit (see [sleep-reports.md](sleep-reports.md));
+  the button is for when you want it now.
 
 Looking at an older period changes nothing else: the report sensors, and so
 your automations and the trend graphs, stay on the latest period. A period
@@ -89,9 +96,10 @@ graphs; *Import sleep history* does that (see
 ## Notes
 
 - **Every number is Emfit's.** The cards only display what the integration
-  receives; nothing is rescored or recalculated.
-- **Trends start with your history.** If you kept *Import my past sleep
-  reports* ticked at setup, the graphs start with the last month. Otherwise
+  receives; nothing is rescored or recalculated. A value Emfit has not
+  calculated is left out, not drawn as zero.
+- **Trends start with your history.** If you ticked *Import my past sleep
+  reports* at setup, the graphs start with the imported period. Otherwise
   they start with the first report fetched (the **Fetch latest report**
   button). Home Assistant keeps long-term statistics for every report sensor,
   and the history graphs fall back to them once the recorder has purged the

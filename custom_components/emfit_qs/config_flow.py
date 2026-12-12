@@ -34,6 +34,7 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .api import EmfitApiError, EmfitAuthError, EmfitCloudClient
 from .const import (
+    CONF_AUTO_REPORT,
     CONF_BUFFER_HOURS,
     CONF_HISTORY_DAYS,
     CONF_IMPORT_HISTORY,
@@ -43,6 +44,7 @@ from .const import (
     CONF_STALE_S,
     CONF_TOKEN,
     CONF_WEBHOOK_ID,
+    DEFAULT_AUTO_REPORT,
     DEFAULT_BUFFER_HOURS,
     DEFAULT_HISTORY_DAYS,
     DEFAULT_POLL_INTERVAL,
@@ -222,7 +224,7 @@ class EmfitQsConfigFlow(ConfigFlow, domain=DOMAIN):
                     vol.Required(CONF_DEVICE_ID): str,
                     vol.Optional(CONF_POLL_INTERVAL, default=DEFAULT_POLL_INTERVAL): _POLL,
                     vol.Optional(CONF_BUFFER_HOURS, default=DEFAULT_BUFFER_HOURS): _BUFFER,
-                    vol.Optional(CONF_IMPORT_HISTORY, default=True): bool,
+                    vol.Optional(CONF_IMPORT_HISTORY, default=False): bool,
                     vol.Optional(CONF_HISTORY_DAYS, default=DEFAULT_HISTORY_DAYS): _HISTORY_DAYS,
                 }
             ),
@@ -430,7 +432,9 @@ class EmfitQsOptionsFlow(OptionsFlow):
 
         schema: dict[Any, Any] = {}
         if cloud:
-            schema[vol.Required(CONF_POLL_INTERVAL, default=cur(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL))] = _POLL
+            # An interval saved before the 30 s floor is shown at the floor.
+            poll = max(int(cur(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)), MIN_POLL_INTERVAL)
+            schema[vol.Required(CONF_POLL_INTERVAL, default=poll)] = _POLL
         schema[vol.Required(CONF_BUFFER_HOURS, default=cur(CONF_BUFFER_HOURS, DEFAULT_BUFFER_HOURS))] = _BUFFER
         if cloud:
             schema[vol.Required(CONF_LOCAL_PUSH, default=local)] = bool
@@ -440,6 +444,9 @@ class EmfitQsOptionsFlow(OptionsFlow):
         if local:
             schema[vol.Required(CONF_STALE_S, default=cur(CONF_STALE_S, DEFAULT_STALE_S))] = _STALE
         if cloud:
+            schema[vol.Required(
+                CONF_AUTO_REPORT, default=cur(CONF_AUTO_REPORT, DEFAULT_AUTO_REPORT)
+            )] = bool
             schema[vol.Required(
                 CONF_REPORT_RETENTION_DAYS,
                 default=cur(CONF_REPORT_RETENTION_DAYS, DEFAULT_REPORT_RETENTION_DAYS),

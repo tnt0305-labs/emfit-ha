@@ -7,7 +7,8 @@ LOGIN_URL = f"{API_BASE}/login"
 
 CONF_POLL_INTERVAL = "poll_interval"
 DEFAULT_POLL_INTERVAL = 30  # seconds — deliberately polite; one poller per household
-MIN_POLL_INTERVAL = 10
+# Agreed with Emfit (2026-12): never poll the cloud faster than this.
+MIN_POLL_INTERVAL = 30
 
 # Refresh the JWT a full day before its exp claim (tokens live ~7 days).
 TOKEN_REFRESH_MARGIN_S = 24 * 3600
@@ -34,12 +35,21 @@ CONF_REPORT_RETENTION_DAYS = "report_retention_days"
 DEFAULT_REPORT_RETENTION_DAYS = 0
 MAX_REPORT_RETENTION_DAYS = 3650
 
-# One-time import of past sleep periods (cloud entries). Offered, ticked, at
-# setup; later imports go through the emfit_qs.import_sleep_history action.
+# One-time import of past sleep periods (cloud entries). Offered, unticked
+# (opt-in), at setup; later imports go through the emfit_qs.import_sleep_history action.
 CONF_IMPORT_HISTORY = "import_history"
 CONF_HISTORY_DAYS = "history_days"
 DEFAULT_HISTORY_DAYS = 30
 MAX_HISTORY_DAYS = 3650
+# Fetch the latest sleep report on its own after each bed exit (cloud
+# entries; on by default). Emfit processes a period within minutes of a bed
+# exit and HRV can complete later, so fetch twice; a return to bed cancels
+# both (Emfit merges a return within 20 min into the same period and
+# processes it again at the next bed exit).
+CONF_AUTO_REPORT = "auto_fetch_report"
+DEFAULT_AUTO_REPORT = True
+AUTO_REPORT_DELAYS_S = (10 * 60, 45 * 60)
+
 # Etiquette toward Emfit's API: one request at a time, this many seconds
 # apart plus up to HISTORY_JITTER_S of random jitter; back off on 429/5xx.
 HISTORY_PAUSE_S = 5.0

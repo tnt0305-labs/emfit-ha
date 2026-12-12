@@ -18,7 +18,7 @@ July 2026. See [Project Status and Disclaimer](#project-status-and-disclaimer).
 > and goes quiet when its sources do. Values are algorithmically generated
 > estimates. Do not rely on it for safety monitoring.
 
-![The bundled Sleep dashboard: the notice about estimates at the top, live heart rate, breathing and in-bed state, the vitals card, a past night's sleep report picked from the period strip, with estimated sleep stages, and 30-day trends](https://raw.githubusercontent.com/tnt0305-labs/emfit-ha/main/docs/images/dashboard.png)
+![The bundled Sleep dashboard: the notice about estimates at the top, live heart rate, breathing and in-bed state, the vitals card during a nap, the latest sleep report with estimated sleep stages, and 30-day trends](https://raw.githubusercontent.com/tnt0305-labs/emfit-ha/main/docs/images/dashboard.png)
 
 *The bundled Sleep dashboard ([set it up in three lines](#a-ready-made-dashboard)), dark theme.*
 

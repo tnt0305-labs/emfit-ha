@@ -1,12 +1,13 @@
 """Fetch the latest sleep report on its own after each bed exit.
 
-Emfit processes a sleep period within minutes of a detected bed exit, and
-its HRV values can complete later than the rest. A return to bed within
-20 minutes is added to the same period, which Emfit processes again after
-the next bed exit. So: after each bed exit, fetch at each delay in
-AUTO_REPORT_DELAYS_S; if bed presence returns first, cancel what is left
-(the next bed exit starts over). At most len(AUTO_REPORT_DELAYS_S) requests
-per bed exit, through the same action as the dashboard's Fetch button.
+Emfit usually processes a sleep period within a few minutes of a detected
+bed exit, and its HRV values can complete later than the rest. A return
+to bed within 20 minutes is added to the same period, which Emfit
+processes again after the next bed exit. So: after each bed exit, fetch
+at each delay in AUTO_REPORT_DELAYS_S; if bed presence returns first,
+cancel what is left (the next bed exit starts over). At most
+len(AUTO_REPORT_DELAYS_S) requests per bed exit, through the same action
+as the dashboard's Fetch button.
 """
 
 from __future__ import annotations

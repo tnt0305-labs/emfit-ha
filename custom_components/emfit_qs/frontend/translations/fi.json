@@ -50,6 +50,7 @@
   "editor.option.source.local": "Vain paikallinen tiedonsiirto",
   "dash.title": "Uni",
   "dash.no_integration": "EMFIT QS -integraatiota ei löytynyt. Lisää se kohdassa **Asetukset → Laitteet ja palvelut** ja lataa sitten tämä sivu uudelleen.",
+  "dash.notice": "Fysiologiset arvot, univaiheet ja muut lasketut tunnusluvut ovat algoritmien tuottamia arvioita. Arvot ja tapahtumat voivat olla virheellisiä, näkyä viiveellä tai puuttua.\n\nUnipisteet ovat hyvinvointia edistäväksi ja motivoivaksi tarkoitettu tunnusluku, eivät validoitu unen laadun tai terveydentilan mittari. Näitä tietoja ei ole tarkoitettu lääketieteelliseen arviointiin, hoitojen vaikuttavuuden arviointiin tai kliiniseen päätöksentekoon.",
   "dash.now.heading": "Juuri nyt",
   "dash.now.in_bed": "Vuoteessa",
   "dash.now.sleep_state": "Unen tila",

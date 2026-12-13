@@ -42,10 +42,10 @@ CONF_HISTORY_DAYS = "history_days"
 DEFAULT_HISTORY_DAYS = 30
 MAX_HISTORY_DAYS = 3650
 # Fetch the latest sleep report on its own after each bed exit (cloud
-# entries; on by default). Emfit processes a period within minutes of a bed
-# exit and HRV can complete later, so fetch twice; a return to bed cancels
-# both (Emfit merges a return within 20 min into the same period and
-# processes it again at the next bed exit).
+# entries; on by default). Emfit usually processes a period within a few
+# minutes of a bed exit and HRV can complete later, so fetch twice; a
+# return to bed cancels both (Emfit merges a return within 20 min into the
+# same period and processes it again at the next bed exit).
 CONF_AUTO_REPORT = "auto_fetch_report"
 DEFAULT_AUTO_REPORT = True
 AUTO_REPORT_DELAYS_S = (10 * 60, 45 * 60)

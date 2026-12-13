@@ -102,7 +102,7 @@
         },
         "data_description": {
           "report_retention_days": "Reports older than this are deleted automatically (the newest is always kept). For a one-off cleanup, use the action 'Emfit QS: Purge old sleep reports'. Home Assistant's long-term statistics are not affected.",
-          "auto_fetch_report": "Emfit processes a sleep period within minutes of a bed exit, and some values (such as HRV) can complete later. Home Assistant fetches the report about 10 and 45 minutes after each bed exit; a return to bed cancels both, because Emfit adds a return within 20 minutes to the same period and processes it again at the next bed exit.",
+          "auto_fetch_report": "Emfit usually processes a sleep period within a few minutes of a detected bed exit, and some values (such as HRV) can complete later. Home Assistant fetches the report about 10 and 45 minutes after each bed exit; a return to bed cancels both, because Emfit adds a return within 20 minutes to the same period and processes it again at the next bed exit.",
           "poll_interval": "At least 30 seconds."
         }
       }

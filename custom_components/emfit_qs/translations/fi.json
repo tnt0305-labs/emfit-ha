@@ -23,6 +23,7 @@
           "history_days": "Tuotavan unihistorian pituus (päivää)"
         },
         "data_description": {
+          "import_history": "Unihistorian tuonti on oletuksena pois käytöstä. Jos otat sen käyttöön, Home Assistant hakee aiemmat uniraporttisi Emfitin pilvipalvelusta ja lisää ne historiaan. Näin aiempien uniraporttien tiedot näkyvät trendikaavioissa alusta alkaen. Unihistorian tuonti tehdään kerran taustalla. Home Assistant hakee yhden raportin muutaman sekunnin välein, joten kuukauden raporttien tuonti kestää muutaman minuutin. Home Assistant tallentaa raportit asetuskansioon. Yksi raportti vie noin 60 kilotavua tallennustilaa. Raportit sisältyvät myös Home Assistantin varmuuskopioihin. Jos haluat myöhemmin tuoda lisää raportteja, käytä toimintoa ”Emfit QS: Tuo unihistoria”.",
           "history_days": "Oletusarvo on 30 päivää. Enimmäisaika on 3 650 päivää."
         }
       },
@@ -39,13 +40,16 @@
           "history_days": "Tuotavan unihistorian pituus (päivää)"
         },
         "data_description": {
+          "import_history": "Unihistorian tuonti on oletuksena pois käytöstä. Jos otat sen käyttöön, Home Assistant hakee aiemmat uniraporttisi Emfitin pilvipalvelusta ja lisää ne historiaan. Näin aiempien uniraporttien tiedot näkyvät trendikaavioissa alusta alkaen. Unihistorian tuonti tehdään kerran taustalla. Home Assistant hakee yhden raportin muutaman sekunnin välein, joten kuukauden raporttien tuonti kestää muutaman minuutin. Home Assistant tallentaa raportit asetuskansioon. Yksi raportti vie noin 60 kilotavua tallennustilaa. Raportit sisältyvät myös Home Assistantin varmuuskopioihin. Jos haluat myöhemmin tuoda lisää raportteja, käytä toimintoa ”Emfit QS: Tuo unihistoria”.",
           "history_days": "Oletusarvo on 30 päivää. Enimmäisaika on 3 650 päivää."
         }
       },
       "local": {
         "title": "Emfit QS: paikallinen tiedonsiirto",
+        "description": "Emfit-laite lähettää jokaisen mittaustuloksen Home Assistantille POST-pyynnöllä. Anna laitteen sarjanumero. Käytä paikallista tiedonsiirtoa vain luotetussa yksityisessä verkossa. Älä avaa Home Assistantin vastaanotto-osoitetta julkiseen internetiin. Tunnisteen käyttö on erittäin suositeltavaa. Aseta sama tunniste Emfit-laitteessa joko Bearer-tunnisteeksi tai mukautetun HTTP-otsikon arvoksi, jolloin Home Assistant hyväksyy vain tunnisteen kanssa lähetetyt mittaustulokset.",
         "data": {
-          "serial_number": "Sarjanumero"
+          "serial_number": "Sarjanumero",
+          "token": "Tunniste (suositeltu)"
         }
       },
       "reauth_confirm": {
@@ -89,11 +93,14 @@
           "buffer_hours": "Mittaushistorian pituus (tuntia)",
           "local_push": "Käytä myös paikallista tiedonsiirtoa",
           "serial_number": "Emfit-laitteen sarjanumero (tarvitaan paikalliseen tiedonsiirtoon)",
+          "token": "Paikallisen tiedonsiirron tunniste (suositeltu)",
           "stale_seconds": "Paikallisen tiedonsiirron aikakatkaisu (sekuntia)",
-          "report_retention_days": "Säilytysaika (päivää)"
+          "report_retention_days": "Säilytysaika (päivää)",
+          "auto_fetch_report": "Hae uusin uniraportti automaattisesti jokaisen vuoteesta poistumisen jälkeen"
         },
         "data_description": {
-          "report_retention_days": "Arvo 0 poistaa automaattisen poistamisen käytöstä. Asetettua säilytysaikaa vanhemmat uniraportit poistetaan automaattisesti. Uusin raportti säilytetään aina. Voit poistaa vanhoja raportteja myös itse toiminnolla ”Emfit QS: Poista vanhat uniraportit”. Poistaminen ei vaikuta Home Assistantin pitkäaikaistilastoihin."
+          "report_retention_days": "Arvo 0 poistaa automaattisen poistamisen käytöstä. Asetettua säilytysaikaa vanhemmat uniraportit poistetaan automaattisesti. Uusin raportti säilytetään aina. Voit poistaa vanhoja raportteja myös itse toiminnolla ”Emfit QS: Poista vanhat uniraportit”. Poistaminen ei vaikuta Home Assistantin pitkäaikaistilastoihin.",
+          "auto_fetch_report": "Emfit käsittelee unijakson yleensä muutamassa minuutissa havaitun vuoteesta poistumisen jälkeen. Osa arvoista, kuten sykevaihtelu (HRV), voi valmistua myöhemmin. Home Assistant hakee raportin noin 10 ja 45 minuutin kuluttua vuoteesta poistumisesta. Vuoteeseen palaaminen peruu molemmat ajastetut haut. Jos vuoteeseen palataan 20 minuutin kuluessa poistumisesta, Emfit liittää uuden vuoteessaoloajan samaan unijaksoon ja käsittelee jakson uudelleen seuraavan vuoteesta poistumisen jälkeen."
         }
       }
     },

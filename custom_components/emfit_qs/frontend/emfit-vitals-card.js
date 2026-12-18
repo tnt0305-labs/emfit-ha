@@ -2619,6 +2619,12 @@ class EmfitSleepReportCard extends HTMLElement {
         }
     }
 
+    // HA takes a view out of the page when another one is shown and puts the
+    // same elements back on return, without a render: put the strip back too.
+    connectedCallback() {
+        if (this._placeStrip) requestAnimationFrame(() => this._placeStrip && this._placeStrip());
+    }
+
     _t(key, vars) { return emfitT(this._lang, key, vars); }
 
     _ws(msg) {
@@ -2761,7 +2767,8 @@ class EmfitSleepReportCard extends HTMLElement {
         };
         const icon = (name) => { const i = el('ha-icon'); i.setAttribute('icon', name); return i; };
         const oldStrip = this._card.querySelector('.strip');
-        const keepScroll = oldStrip ? oldStrip.scrollLeft : null;
+        // A strip that is out of the page reads scrollLeft 0: prefer the kept one.
+        const keepScroll = oldStrip ? (this._stripPos != null ? this._stripPos : oldStrip.scrollLeft) : null;
         this._card.textContent = '';
 
         const archived = this._periods.filter((p) => p.archived);
@@ -2845,40 +2852,43 @@ class EmfitSleepReportCard extends HTMLElement {
             // The strip is rebuilt on every render: put it back where it was,
             // or bring the selected period into view when the selection moved
             // by something other than a click on the strip itself.
+            //
+            // It must also be put back whenever it regains a width without a
+            // render: on the first layout of a slow dashboard, and every time
+            // HA shows this view again (a view switched away is taken out of
+            // the page, the browser forgets its scroll position, and nothing
+            // re-renders the card on return). Left alone, the strip then sits
+            // at its left end, showing only the oldest, not downloaded periods.
+            // _stripPos is the position to keep; it is read from scroll events
+            // only while the strip is laid out (a hidden strip reads 0).
             if (this._stripObserver) {
                 this._stripObserver.disconnect();
                 this._stripObserver = null;
             }
-            if (this._scrollToSel || keepScroll == null) {
-                const target = selBox || strip.lastElementChild;
-                const place = () => {
-                    if (!strip.isConnected || !strip.clientWidth) return false;
+            if (keepScroll == null) this._scrollToSel = true;
+            else if (!this._scrollToSel) this._stripPos = keepScroll;
+            const target = selBox || strip.lastElementChild;
+            const place = () => {
+                if (!strip.isConnected || !strip.clientWidth) return;
+                if (this._scrollToSel) {
                     this._scrollToSel = false;
                     strip.scrollLeft = Math.max(0, target.offsetLeft - strip.clientWidth + target.offsetWidth + 40);
-                    return true;
-                };
-                if (!place()) {
-                    // Not laid out yet (the dashboard is still building, or the
-                    // view is hidden): a scroll position set now would be lost.
-                    // Wait for the strip to get a width, however long that takes;
-                    // a frame-count limit gave up on slow loads and left the
-                    // oldest (not downloaded) periods on screen.
-                    this._scrollToSel = true;
-                    if (window.ResizeObserver) {
-                        const ro = new ResizeObserver(() => {
-                            if (place()) { ro.disconnect(); if (this._stripObserver === ro) this._stripObserver = null; }
-                        });
-                        ro.observe(strip);
-                        this._stripObserver = ro;
-                    } else {
-                        const retry = (tries) => {
-                            if (!place() && tries > 0 && strip.isConnected) requestAnimationFrame(() => retry(tries - 1));
-                        };
-                        requestAnimationFrame(() => retry(600));
-                    }
+                } else if (this._stripPos != null) {
+                    strip.scrollLeft = this._stripPos;
                 }
-            } else {
-                strip.scrollLeft = keepScroll;
+                this._stripPos = strip.scrollLeft;
+            };
+            this._placeStrip = place;
+            strip.addEventListener('scroll', () => {
+                if (strip.clientWidth) this._stripPos = strip.scrollLeft;
+            }, { passive: true });
+            place();
+            if (window.ResizeObserver) {
+                const ro = new ResizeObserver(() => {
+                    if (strip.clientWidth && (this._scrollToSel || strip.scrollLeft !== this._stripPos)) place();
+                });
+                ro.observe(strip);
+                this._stripObserver = ro;
             }
         }
 

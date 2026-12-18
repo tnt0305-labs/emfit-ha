@@ -93,7 +93,7 @@ def _local_data(user_input: dict[str, Any]) -> dict[str, Any]:
 
 
 _LOCAL_SCHEMA = vol.Schema(
-    {vol.Required(CONF_SERIAL): str, vol.Optional(CONF_TOKEN): str}
+    {vol.Required(CONF_SERIAL): str, vol.Optional(CONF_TOKEN): _PASSWORD}
 )
 
 
@@ -440,7 +440,7 @@ class EmfitQsOptionsFlow(OptionsFlow):
             schema[vol.Required(CONF_LOCAL_PUSH, default=local)] = bool
             if not local:
                 schema[vol.Optional(CONF_SERIAL)] = str
-                schema[vol.Optional(CONF_TOKEN)] = str
+                schema[vol.Optional(CONF_TOKEN)] = _PASSWORD
         if local:
             schema[vol.Required(CONF_STALE_S, default=cur(CONF_STALE_S, DEFAULT_STALE_S))] = _STALE
         if cloud:

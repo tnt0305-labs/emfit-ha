@@ -1,6 +1,6 @@
 # EMFIT QS – Community Integration for Home Assistant
 
-**Status: independently developed and community-maintained (v0.8.0: live
+**Status: independently developed and community-maintained (v0.8.1: live
 vitals, local push, cloud sleep reports, sleep-history import). The EMFIT name
 and logo are used with permission from Emfit Ltd; the integration is not developed, maintained or
 supported by Emfit.** It has run daily on one household's Home Assistant since

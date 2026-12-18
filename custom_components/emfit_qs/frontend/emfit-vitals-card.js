@@ -2845,21 +2845,38 @@ class EmfitSleepReportCard extends HTMLElement {
             // The strip is rebuilt on every render: put it back where it was,
             // or bring the selected period into view when the selection moved
             // by something other than a click on the strip itself.
+            if (this._stripObserver) {
+                this._stripObserver.disconnect();
+                this._stripObserver = null;
+            }
             if (this._scrollToSel || keepScroll == null) {
                 const target = selBox || strip.lastElementChild;
-                const place = (tries) => {
-                    if (!strip.isConnected) return;
-                    if (strip.clientWidth) {
-                        this._scrollToSel = false;
-                        strip.scrollLeft = Math.max(0, target.offsetLeft - strip.clientWidth + target.offsetWidth + 40);
-                    } else if (tries > 0) {
-                        // Not laid out yet (the dashboard is still building):
-                        // a scroll position set now would be lost.
-                        this._scrollToSel = true;
-                        requestAnimationFrame(() => place(tries - 1));
-                    }
+                const place = () => {
+                    if (!strip.isConnected || !strip.clientWidth) return false;
+                    this._scrollToSel = false;
+                    strip.scrollLeft = Math.max(0, target.offsetLeft - strip.clientWidth + target.offsetWidth + 40);
+                    return true;
                 };
-                place(120);
+                if (!place()) {
+                    // Not laid out yet (the dashboard is still building, or the
+                    // view is hidden): a scroll position set now would be lost.
+                    // Wait for the strip to get a width, however long that takes;
+                    // a frame-count limit gave up on slow loads and left the
+                    // oldest (not downloaded) periods on screen.
+                    this._scrollToSel = true;
+                    if (window.ResizeObserver) {
+                        const ro = new ResizeObserver(() => {
+                            if (place()) { ro.disconnect(); if (this._stripObserver === ro) this._stripObserver = null; }
+                        });
+                        ro.observe(strip);
+                        this._stripObserver = ro;
+                    } else {
+                        const retry = (tries) => {
+                            if (!place() && tries > 0 && strip.isConnected) requestAnimationFrame(() => retry(tries - 1));
+                        };
+                        requestAnimationFrame(() => retry(600));
+                    }
+                }
             } else {
                 strip.scrollLeft = keepScroll;
             }

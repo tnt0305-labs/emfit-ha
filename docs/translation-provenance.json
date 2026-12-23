@@ -1,0 +1,212 @@
+{
+  "languages": {
+    "fi": {
+      "name": "Finnish",
+      "events": [
+        {
+          "date": "2026-12-03",
+          "stage": "draft",
+          "by": "Claude (Anthropic)"
+        },
+        {
+          "date": "2026-12-04",
+          "stage": "native-review",
+          "by": "tomasblomberg",
+          "note": "Integration, card and Sleep dashboard. Changes: see the Git history of the two fi.json files."
+        },
+        {
+          "date": "2026-12-13",
+          "stage": "native-review",
+          "by": "Emfit and tomasblomberg",
+          "note": "Terms, the dashboard notice and the setup texts added since. A few newer texts are not translated yet and show in English."
+        }
+      ]
+    },
+    "sv": {
+      "name": "Swedish",
+      "events": [
+        {
+          "date": "2026-12-18",
+          "stage": "draft",
+          "by": "Claude Sonnet (Anthropic)"
+        }
+      ]
+    },
+    "da": {
+      "name": "Danish",
+      "events": [
+        {
+          "date": "2026-12-18",
+          "stage": "draft",
+          "by": "Claude Sonnet (Anthropic)"
+        }
+      ]
+    },
+    "nb": {
+      "name": "Norwegian Bokmål",
+      "events": [
+        {
+          "date": "2026-12-18",
+          "stage": "draft",
+          "by": "Claude Sonnet (Anthropic)"
+        }
+      ]
+    },
+    "nl": {
+      "name": "Dutch",
+      "events": [
+        {
+          "date": "2026-12-18",
+          "stage": "draft",
+          "by": "Claude Sonnet (Anthropic)"
+        },
+        {
+          "date": "2026-12-23",
+          "stage": "correction",
+          "by": "Claude Opus 5.6 (Anthropic)",
+          "note": "Menu names checked against Home Assistant 2026.12.2.",
+          "changes": [
+            {
+              "key": "card:dash.no_integration",
+              "before": "Geen EMFIT QS-integratie gevonden. Voeg deze toe via **Instellingen → Apparaten & services** en laad deze pagina daarna opnieuw.",
+              "after": "Geen EMFIT QS-integratie gevonden. Voeg deze toe via **Instellingen → Apparaten en diensten** en laad deze pagina daarna opnieuw."
+            }
+          ]
+        }
+      ]
+    },
+    "fr": {
+      "name": "French",
+      "events": [
+        {
+          "date": "2026-12-18",
+          "stage": "draft",
+          "by": "Claude Sonnet (Anthropic)"
+        }
+      ]
+    },
+    "it": {
+      "name": "Italian",
+      "events": [
+        {
+          "date": "2026-12-18",
+          "stage": "draft",
+          "by": "Claude Sonnet (Anthropic)"
+        }
+      ]
+    },
+    "es": {
+      "name": "Spanish",
+      "events": [
+        {
+          "date": "2026-12-18",
+          "stage": "draft",
+          "by": "Claude Sonnet (Anthropic)"
+        },
+        {
+          "date": "2026-12-23",
+          "stage": "correction",
+          "by": "Claude Opus 5.6 (Anthropic)",
+          "note": "Menu names checked against Home Assistant 2026.12.2.",
+          "changes": [
+            {
+              "key": "integration:config.error.mat_cannot_reach_ha",
+              "before": "El dispositivo Emfit guardó los ajustes, pero no puede conectar con Home Assistant. Comprueba que la dirección local de Home Assistant (Ajustes → Sistema → Red) sea una a la que el dispositivo pueda acceder.",
+              "after": "El dispositivo Emfit guardó los ajustes, pero no puede conectar con Home Assistant. Comprueba que la dirección local de Home Assistant (Configuración → Sistema → Red) sea una a la que el dispositivo pueda acceder."
+            },
+            {
+              "key": "integration:config.error.no_internal_url",
+              "before": "Home Assistant no conoce su propia dirección local. Configúrala en Ajustes → Sistema → Red y vuelve a intentarlo.",
+              "after": "Home Assistant no conoce su propia dirección local. Configúrala en Configuración → Sistema → Red y vuelve a intentarlo."
+            },
+            {
+              "key": "card:dash.no_integration",
+              "before": "No se ha encontrado ninguna integración EMFIT QS. Añádela en **Ajustes → Dispositivos y servicios** y vuelve a cargar esta página.",
+              "after": "No se ha encontrado ninguna integración EMFIT QS. Añádela en **Configuración → Dispositivos y servicios** y vuelve a cargar esta página."
+            }
+          ]
+        }
+      ]
+    },
+    "de": {
+      "name": "German",
+      "events": [
+        {
+          "date": "2026-12-23",
+          "stage": "draft",
+          "by": "Claude Sonnet 5.6 (Anthropic)"
+        }
+      ]
+    },
+    "pl": {
+      "name": "Polish",
+      "events": [
+        {
+          "date": "2026-12-23",
+          "stage": "draft",
+          "by": "Claude Sonnet 5.6 (Anthropic)"
+        }
+      ]
+    },
+    "pt": {
+      "name": "Portuguese",
+      "events": [
+        {
+          "date": "2026-12-23",
+          "stage": "draft",
+          "by": "Claude Sonnet 5.6 (Anthropic)"
+        }
+      ]
+    },
+    "pt-BR": {
+      "name": "Brazilian Portuguese",
+      "events": [
+        {
+          "date": "2026-12-23",
+          "stage": "draft",
+          "by": "Claude Sonnet 5.6 (Anthropic)"
+        }
+      ]
+    },
+    "ja": {
+      "name": "Japanese",
+      "events": [
+        {
+          "date": "2026-12-23",
+          "stage": "draft",
+          "by": "Claude Sonnet 5.6 (Anthropic)"
+        }
+      ]
+    },
+    "ko": {
+      "name": "Korean",
+      "events": [
+        {
+          "date": "2026-12-23",
+          "stage": "draft",
+          "by": "Claude Sonnet 5.6 (Anthropic)"
+        }
+      ]
+    },
+    "zh-Hans": {
+      "name": "Simplified Chinese",
+      "events": [
+        {
+          "date": "2026-12-23",
+          "stage": "draft",
+          "by": "Claude Sonnet 5.6 (Anthropic)"
+        }
+      ]
+    },
+    "zh-Hant": {
+      "name": "Traditional Chinese",
+      "events": [
+        {
+          "date": "2026-12-23",
+          "stage": "draft",
+          "by": "Claude Sonnet 5.6 (Anthropic)"
+        }
+      ]
+    }
+  }
+}

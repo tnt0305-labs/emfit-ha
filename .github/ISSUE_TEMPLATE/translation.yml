@@ -1,0 +1,36 @@
+name: Translation correction
+description: Something reads wrong or unnatural in your language. No Git knowledge needed.
+title: "Translation: "
+body:
+  - type: input
+    id: language
+    attributes:
+      label: Language
+    validations:
+      required: true
+  - type: textarea
+    id: corrections
+    attributes:
+      label: Corrections
+      description: For each one, the text you see now and the wording you suggest. A screenshot is fine.
+    validations:
+      required: true
+  - type: dropdown
+    id: native
+    attributes:
+      label: Are you a native speaker?
+      options: ["Yes", "No, but fluent", "No"]
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: How much did you read?
+      options: ["Only these texts", "All of the language's texts"]
+    validations:
+      required: true
+  - type: input
+    id: credit
+    attributes:
+      label: Name for the translation record
+      description: Leave blank to be listed as "a native speaker".

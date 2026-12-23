@@ -1,5 +1,10 @@
 # Translating
 
+Corrections from native speakers are very welcome, by pull request or as an
+[issue](https://github.com/tnt0305-labs/emfit-ha/issues/new?template=translation.yml).
+[translation-status.md](translation-status.md) shows who or what wrote each
+language, who has checked it, and what each check changed.
+
 Text lives in two places, because Home Assistant only translates part of it
 for a custom integration. Both follow the language chosen in the user's Home
 Assistant profile, and both fall back to English for anything left out.
@@ -45,6 +50,11 @@ Not translated: the card's name in Home Assistant's card picker, and messages
 in the browser console.
 
 ## For maintainers
+
+Record every new language and every review with
+`dev/translation_provenance.py` (its docstring shows how). It works out what
+changed and rebuilds [translation-status.md](translation-status.md); a test
+fails if a shipped language has no record or the page is out of date.
 
 English is also built into the card (`EMFIT_I18N_EN` in
 `frontend/emfit-vitals-card.js`), so it has its text before anything loads.

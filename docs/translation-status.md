@@ -34,7 +34,7 @@ named in the record.
 
 | Language | Code | In the integration | Level | Last change | By |
 | --- | --- | --- | --- | --- | --- |
-| Finnish | `fi` | yes | 3. Native-reviewed | 2026-12-13 | Emfit and Tomas Blomberg |
+| Finnish | `fi` | yes | 3. Native-reviewed | 2026-12-13 | Emfit and tomasblomberg |
 | Brazilian Portuguese | `pt-BR` | not yet | 1. AI draft | 2026-12-23 | Claude Sonnet 5.6 (Anthropic) |
 | Danish | `da` | not yet | 1. AI draft | 2026-12-18 | Claude Sonnet (Anthropic) |
 | Dutch | `nl` | not yet | 1. AI draft | 2026-12-23 | Claude Opus 5.6 (Anthropic) |
@@ -56,8 +56,8 @@ named in the record.
 ### Finnish (`fi`)
 
 - 2026-12-03, draft: Claude (Anthropic).
-- 2026-12-04, native-review: Tomas Blomberg. Integration, card and Sleep dashboard. Changes: see the Git history of the two fi.json files.
-- 2026-12-13, native-review: Emfit and Tomas Blomberg. Terms, the dashboard notice and the setup texts added since. A few newer texts are not translated yet and show in English.
+- 2026-12-04, native-review: tomasblomberg. Integration, card and Sleep dashboard. Changes: see the Git history of the two fi.json files.
+- 2026-12-13, native-review: Emfit and tomasblomberg. Terms, the dashboard notice and the setup texts added since. A few newer texts are not translated yet and show in English.
 
 ### Brazilian Portuguese (`pt-BR`)
 

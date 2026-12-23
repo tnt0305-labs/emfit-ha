@@ -11,13 +11,13 @@
         {
           "date": "2026-12-04",
           "stage": "native-review",
-          "by": "Tomas Blomberg",
+          "by": "tomasblomberg",
           "note": "Integration, card and Sleep dashboard. Changes: see the Git history of the two fi.json files."
         },
         {
           "date": "2026-12-13",
           "stage": "native-review",
-          "by": "Emfit and Tomas Blomberg",
+          "by": "Emfit and tomasblomberg",
           "note": "Terms, the dashboard notice and the setup texts added since. A few newer texts are not translated yet and show in English."
         }
       ]

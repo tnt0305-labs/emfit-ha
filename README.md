@@ -271,7 +271,9 @@ automation example.
 The integration, the card and the Sleep dashboard follow the language of your
 Home Assistant profile and fall back to English. Each language is one small
 file per part; [docs/translating.md](docs/translating.md) shows how to add
-yours.
+yours. [docs/translation-status.md](docs/translation-status.md) shows who or what
+wrote each language and who has checked it. Corrections from native speakers are
+very welcome.
 
 ## Design tenets
 

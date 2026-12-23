@@ -339,6 +339,12 @@ This branding permission does not modify the rights granted under the applicable
 - [Tomas Blomberg](https://github.com/tomasblomberg): cloud sleep reports
   (the 41 report sensors and their archive), and the review of the Finnish
   translation.
+- [Claude](https://claude.com/claude-code) (Anthropic's AI): much of the code,
+  the documentation and the draft translations were written with a lot of its
+  help. [TNT0305](https://github.com/TNT0305) directs the work, tests it and
+  runs it at home every day.
+  [Translation status](docs/translation-status.md) shows what AI wrote and what
+  people have checked, language by language.
 
 ## License
 

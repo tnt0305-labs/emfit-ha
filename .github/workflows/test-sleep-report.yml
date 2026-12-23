@@ -5,11 +5,9 @@ on:
       - "custom_components/emfit_qs/**"
       - "tests/**"
       - ".github/workflows/test-sleep-report.yml"
+  # Required before merging to main, so it must run on every pull request: with a
+  # path filter, a README-only change would wait for it forever.
   pull_request:
-    paths:
-      - "custom_components/emfit_qs/**"
-      - "tests/**"
-      - ".github/workflows/test-sleep-report.yml"
   workflow_dispatch:
 permissions:
   contents: read

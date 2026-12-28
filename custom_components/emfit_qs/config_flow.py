@@ -23,6 +23,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.network import NoURLAvailableError
 from homeassistant.helpers.selector import (
@@ -39,6 +40,7 @@ from .const import (
     CONF_HISTORY_DAYS,
     CONF_IMPORT_HISTORY,
     CONF_POLL_INTERVAL,
+    CONF_PUSH_SEEN,
     CONF_REPORT_RETENTION_DAYS,
     CONF_SERIAL,
     CONF_STALE_S,
@@ -55,6 +57,7 @@ from .const import (
     MAX_HISTORY_DAYS,
     MAX_REPORT_RETENTION_DAYS,
     MIN_POLL_INTERVAL,
+    push_target_issue_id,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -124,52 +127,75 @@ async def async_point_mat(
         async with session.post(
             f"{base}/sleep_config.json", json=body, timeout=timeout
         ) as r:
-            ok = r.status == 200 and (await r.json(content_type=None)).get("success")
+            reply = await r.json(content_type=None) if r.status == 200 else None
+            ok = isinstance(reply, dict) and reply.get("success")
         if not ok:
             return "mat_rejected"
         async with session.get(
             f"{base}/rest_endpoint_status.json", timeout=timeout
         ) as r:
-            status = await r.json(content_type=None)
+            status = await r.json(content_type=None) if r.status == 200 else None
     except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
         _LOGGER.warning("Could not configure the mat at %s: %s", base, err)
         return "mat_unreachable"
-    if not status.get("transport_ok"):
+    if not isinstance(status, dict) or not status.get("transport_ok"):
         _LOGGER.warning("Mat at %s cannot reach %s: %s", base, url, status)
         return "mat_cannot_reach_ha"
     return None
 
 
-async def _async_readopt(
-    hass: HomeAssistant, entry: ConfigEntry, host: str, port: int
-) -> None:
-    """A mat we already have re-announced itself (reboot, new IP, factory
-    reset). If it has NO push target (a reset wipes it), point it back at our
-    webhook. A target someone set on purpose is left alone."""
-    if entry.data.get(CONF_HOST) != host:
-        hass.config_entries.async_update_entry(
-            entry, data={**entry.data, CONF_HOST: host}
-        )
+async def async_mat_push_url(hass: HomeAssistant, host: str, port: int) -> str | None:
+    """The push target set on the mat: "" when it has none, None when the mat
+    did not give a clear answer (which must never be read as "none")."""
     session = async_get_clientsession(hass)
     try:
         async with session.get(
             f"http://{host}:{port}/rest_endpoint_status.json",
             timeout=aiohttp.ClientTimeout(total=10),
         ) as r:
+            if r.status != 200:
+                return None
             status = await r.json(content_type=None)
     except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+        return None
+    url = status.get("url") if isinstance(status, dict) else None
+    return url.strip() if isinstance(url, str) else None
+
+
+async def _async_check_push_target(
+    hass: HomeAssistant, entry: ConfigEntry, host: str, port: int
+) -> None:
+    """A mat we already have re-announced itself (reboot, new IP, factory
+    reset). Remember its address. If it has no push target, ask the user with a
+    repair issue; nothing is written to the mat unless they say yes there."""
+    if entry.data.get(CONF_HOST) != host:
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_HOST: host}
+        )
+    url = await async_mat_push_url(hass, host, port)
+    if url is None:
         return
-    if status.get("url"):
+    current = hass.config_entries.async_get_entry(entry.entry_id)
+    if current is None or CONF_WEBHOOK_ID not in current.data:
+        return  # removed, or local push turned off, while we were asking
+    issue_id = push_target_issue_id(entry.entry_id)
+    if url:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
         return
-    url = webhook_url(hass, entry.data[CONF_WEBHOOK_ID])
-    if "<home-assistant-ip>" in url:
-        return
-    err = await async_point_mat(hass, host, port, url, entry.data.get(CONF_TOKEN))
-    _LOGGER.info(
-        "Emfit QS %s at %s had no push target (factory reset?): %s",
-        entry.data.get(CONF_SERIAL),
-        host,
-        "re-adopted" if err is None else f"re-adopt failed ({err})",
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        data={"entry_id": entry.entry_id, "host": host, "port": port},
+        is_fixable=True,
+        is_persistent=False,
+        severity=ir.IssueSeverity.WARNING,
+        # Only a mat that has sent us readings has "lost" its target. One set
+        # up by hand may simply not have been pointed at us yet.
+        translation_key="push_target_lost"
+        if current.data.get(CONF_PUSH_SEEN)
+        else "push_target_unset",
+        translation_placeholders={"serial": current.data[CONF_SERIAL], "host": host},
     )
 
 
@@ -272,7 +298,7 @@ class EmfitQsConfigFlow(ConfigFlow, domain=DOMAIN):
             if entry.data.get(CONF_SERIAL) == serial:  # local, or cloud + local
                 if CONF_WEBHOOK_ID in entry.data:
                     self.hass.async_create_task(
-                        _async_readopt(
+                        _async_check_push_target(
                             self.hass, entry, host, discovery_info.port or 80
                         )
                     )
@@ -300,6 +326,7 @@ class EmfitQsConfigFlow(ConfigFlow, domain=DOMAIN):
                 CONF_WEBHOOK_ID: webhook.async_generate_id(),
                 CONF_TOKEN: secrets.token_urlsafe(24),
                 CONF_HOST: f[CONF_HOST],
+                CONF_PUSH_SEEN: True,  # we set the target ourselves, just below
             }
             url = webhook_url(self.hass, data[CONF_WEBHOOK_ID])
             if "<home-assistant-ip>" in url:
@@ -414,7 +441,8 @@ class EmfitQsOptionsFlow(OptionsFlow):
                 data = {
                     k: v
                     for k, v in entry.data.items()
-                    if k not in (CONF_WEBHOOK_ID, CONF_SERIAL, CONF_TOKEN)
+                    if k
+                    not in (CONF_WEBHOOK_ID, CONF_SERIAL, CONF_TOKEN, CONF_PUSH_SEEN)
                 }
                 self.hass.config_entries.async_update_entry(entry, data=data)
             return self.async_create_entry(data=opts)

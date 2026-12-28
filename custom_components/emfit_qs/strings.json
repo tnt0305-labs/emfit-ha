@@ -194,5 +194,67 @@
         }
       }
     }
+  },
+  "issues": {
+    "push_target_unset": {
+      "title": "Finish setting up local push for Emfit QS {serial}?",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Finish setting up local push for Emfit QS {serial}?",
+            "description": "Your Emfit QS **{serial}** at {host} can send its readings straight to Home Assistant, but it hasn't been given an address to send them to yet. Would you like Home Assistant to set that up for you?\n\nIf you say yes, Home Assistant replaces everything on the device's REST API page: the address, interval (20 seconds), retries, HTTPS and sign-in settings. The Emfit app and cloud keep working. Use this only on a trusted private network.",
+            "menu_options": {
+              "set_target": "Yes, send readings to Home Assistant",
+              "leave": "No, leave the device as it is"
+            }
+          },
+          "set_target": {
+            "title": "That didn't work yet",
+            "description": "Submit to try again."
+          }
+        },
+        "error": {
+          "mat_unreachable": "Couldn't reach the Emfit device. Check that it is on the network.",
+          "mat_rejected": "The Emfit device refused the new settings.",
+          "mat_cannot_reach_ha": "The Emfit device saved the settings but can't reach Home Assistant. Check that Home Assistant's local address (Settings → System → Network) is one the device can reach.",
+          "no_internal_url": "Home Assistant doesn't know its own local address. Set it under Settings → System → Network, then try again."
+        },
+        "abort": {
+          "already_set": "The device already has an address set, so nothing was changed.",
+          "left_alone": "Nothing was changed on the device, and this notice is now ignored. You can still find it among the ignored repairs.",
+          "not_configured": "Local push is no longer set up for this device, so nothing was changed."
+        }
+      }
+    },
+    "push_target_lost": {
+      "title": "Emfit QS {serial} is no longer set to send readings here",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Emfit QS {serial} is no longer set to send readings here",
+            "description": "Your Emfit QS **{serial}** at {host} used to send its readings to Home Assistant, but its address setting is now empty. A factory reset does that, and so does clearing it on the device's own page. Would you like Home Assistant to set it again? If you cleared it on purpose, choose No.\n\nIf you say yes, Home Assistant replaces everything on the device's REST API page: the address, interval (20 seconds), retries, HTTPS and sign-in settings. The Emfit app and cloud keep working. Use this only on a trusted private network.",
+            "menu_options": {
+              "set_target": "Yes, set it again",
+              "leave": "No, leave the device as it is"
+            }
+          },
+          "set_target": {
+            "title": "That didn't work yet",
+            "description": "Submit to try again."
+          }
+        },
+        "error": {
+          "mat_unreachable": "Couldn't reach the Emfit device. Check that it is on the network.",
+          "mat_rejected": "The Emfit device refused the new settings.",
+          "mat_cannot_reach_ha": "The Emfit device saved the settings but can't reach Home Assistant. Check that Home Assistant's local address (Settings → System → Network) is one the device can reach.",
+          "no_internal_url": "Home Assistant doesn't know its own local address. Set it under Settings → System → Network, then try again."
+        },
+        "abort": {
+          "already_set": "The device already has an address set, so nothing was changed.",
+          "left_alone": "Nothing was changed on the device, and this notice is now ignored. You can still find it among the ignored repairs.",
+          "not_configured": "Local push is no longer set up for this device, so nothing was changed."
+        }
+      }
+    }
   }
 }

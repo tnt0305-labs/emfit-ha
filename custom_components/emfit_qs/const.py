@@ -66,6 +66,16 @@ HISTORY_BACKOFF_S = (60, 120, 240, 480, 960)
 CONF_WEBHOOK_ID = "webhook_id"
 CONF_SERIAL = "serial_number"
 CONF_TOKEN = "token"
+# Set once this mat has sent us a reading. Tells "lost its push target" from
+# "never had one" when we ask the user about it.
+CONF_PUSH_SEEN = "push_seen"
+
+
+def push_target_issue_id(entry_id: str) -> str:
+    """The repair issue that asks before we set a mat's push target."""
+    return f"push_target_{entry_id}"
+
+
 # No local reading for this long = local feed down (entities fall back to the
 # cloud, or go unavailable without one). Same 75 s gate as our reference
 # logger: one lost 20 s POST does not flap the entities.

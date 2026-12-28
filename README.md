@@ -138,6 +138,12 @@ A token is **strongly recommended**: set one in the integration and the same
 value on the controller as a Bearer token or custom header, and readings
 without it are refused. (Discovery, above, sets a token for you.)
 
+If a mat you already added announces itself with no push target (not set yet, or
+cleared by a factory reset), Home Assistant shows a notice under Settings →
+System → **Repairs** and asks whether to set it. Nothing is written to the mat
+unless you say yes; the notice lists what would be replaced. Choose *No* if you
+left it empty on purpose, and it won't ask again.
+
 Things to know:
 
 - **One URL.** If something else already receives the push, either point the

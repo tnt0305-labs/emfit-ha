@@ -139,7 +139,12 @@ async def async_point_mat(
         _LOGGER.warning("Could not configure the mat at %s: %s", base, err)
         return "mat_unreachable"
     if not isinstance(status, dict) or not status.get("transport_ok"):
-        _LOGGER.warning("Mat at %s cannot reach %s: %s", base, url, status)
+        # Never log the push target: the webhook address is a secret, and the
+        # mat's status repeats it.
+        _LOGGER.warning(
+            "Mat at %s did not confirm that it can reach Home Assistant's webhook",
+            base,
+        )
         return "mat_cannot_reach_ha"
     return None
 

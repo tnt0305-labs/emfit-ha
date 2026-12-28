@@ -10,8 +10,9 @@ from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
@@ -23,6 +24,7 @@ from .const import (
     CONF_HISTORY_DAYS,
     CONF_IMPORT_HISTORY,
     CONF_POLL_INTERVAL,
+    CONF_PUSH_SEEN,
     CONF_SERIAL,
     CONF_STALE_S,
     CONF_TOKEN,
@@ -34,6 +36,7 @@ from .const import (
     DEFAULT_STALE_S,
     DOMAIN,
     MIN_POLL_INTERVAL,
+    push_target_issue_id,
 )
 from .auto_report import AutoReportFetcher
 from .coordinator import EmfitQsCoordinator
@@ -111,6 +114,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async_register_websocket(hass)
 
     if has_local(entry):
+
+        @callback
+        def on_push() -> None:
+            # Readings arrive, so the mat has a push target: nothing to ask.
+            ir.async_delete_issue(hass, DOMAIN, push_target_issue_id(entry.entry_id))
+            if not entry.data.get(CONF_PUSH_SEEN):
+                hass.config_entries.async_update_entry(
+                    entry, data={**entry.data, CONF_PUSH_SEEN: True}
+                )
+
         feed = EmfitLocalFeed(
             hass,
             entry.data[CONF_SERIAL],
@@ -118,6 +131,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _opt(entry, CONF_STALE_S, DEFAULT_STALE_S),
             buffer_s,
             coordinator.on_local_update,
+            on_push,
         )
         coordinator.attach_local(feed)
         webhook_id = entry.data[CONF_WEBHOOK_ID]
@@ -132,6 +146,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
         entry.async_on_unload(lambda: webhook.async_unregister(hass, webhook_id))
         entry.async_on_unload(feed.async_start())
+    else:
+        # Local push was turned off: stop asking about its target.
+        ir.async_delete_issue(hass, DOMAIN, push_target_issue_id(entry.entry_id))
 
     if client:
         if coordinator.has_local:
@@ -148,7 +165,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.async_on_unload(history.async_shutdown)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+
+    loaded_with = _reload_key(entry)
+
+    async def async_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+        if _reload_key(entry) != loaded_with:
+            await hass.config_entries.async_reload(entry.entry_id)
+
+    entry.async_on_unload(entry.add_update_listener(async_updated))
 
     if client:
         entry.async_create_background_task(
@@ -165,8 +189,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
+def _reload_key(entry: ConfigEntry) -> tuple:
+    """Everything a change of which needs a reload: all but our own marker."""
+    data = {k: v for k, v in entry.data.items() if k != CONF_PUSH_SEEN}
+    return (entry.title, data, dict(entry.options))
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    ir.async_delete_issue(hass, DOMAIN, push_target_issue_id(entry.entry_id))
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

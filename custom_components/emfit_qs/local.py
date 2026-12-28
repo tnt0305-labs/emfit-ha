@@ -46,6 +46,7 @@ class EmfitLocalFeed:
         stale_s: int,
         buffer_window_s: int,
         on_update: Callable[[], None],
+        on_push: Callable[[], None],
     ) -> None:
         self.hass = hass
         self.serial = serial
@@ -53,6 +54,7 @@ class EmfitLocalFeed:
         self.stale_s = stale_s
         self.buffer_window_s = buffer_window_s
         self._on_update = on_update
+        self._on_push = on_push  # after each reading accepted from the mat
 
         # t_ms -> {"hr": int|None, "rr": float|None, "mv": int|None}
         self.points: dict[int, dict[str, Any]] = {}
@@ -122,6 +124,7 @@ class EmfitLocalFeed:
         self._last_rx = time.monotonic()
         self._was_alive = True
         self._on_update()
+        self._on_push()
         return web.json_response({"ok": True})
 
     def _token_ok(self, request: web.Request) -> bool:

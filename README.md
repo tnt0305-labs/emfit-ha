@@ -1,16 +1,13 @@
 # EMFIT QS – Community Integration for Home Assistant
 
-**Status: independently developed and community-maintained (v0.8.2: live
+**Status: independently developed and community-maintained (v0.8.4: live
 vitals, local push, cloud sleep reports, sleep-history import). The EMFIT name
 and logo are used with permission from Emfit Ltd; the integration is not developed, maintained or
 supported by Emfit.** It has run daily on one household's Home Assistant since
 July 2026. See [Project Status and Disclaimer](#project-status-and-disclaimer).
 
-<!-- ENABLE WHEN LISTED in the default catalogue (hacs/default): uncomment the badge below, and the
-     matching block under "## Install". Until then the link would open a repository Home Assistant can't find.
 [![Open your Home Assistant instance and open this repository.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tnt0305-labs&repository=emfit-ha&category=integration)
 (opens it in your own Home Assistant; details under [Install](#install))
--->
 
 > ⚠ **Not a medical device, and not an alarm.** It shows what the Emfit cloud
 > and/or the controller report, always with some delay (see
@@ -72,7 +69,6 @@ Local data transfer without the EMFIT Cloud is a separate functionality, subject
 
 ## Install
 
-<!-- ENABLE WHEN LISTED (with the badge near the top): replace the "not in the catalogue yet" line below with this block.
 [![Open your Home Assistant instance and open this repository.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tnt0305-labs&repository=emfit-ha&category=integration)
 
 The button opens this integration in **your own** Home Assistant: in the built-in
@@ -86,10 +82,8 @@ Without the button:
   **EMFIT QS Community**, Download.
 - **Earlier versions, with HACS:** HACS, search for **EMFIT QS Community**,
   Download.
--->
 
-The integration is not in the Marketplace/HACS catalogue yet, so add it as a
-custom repository for now:
+Other ways to install:
 
 - **Custom repository:** paste `https://github.com/tnt0305-labs/emfit-ha` as type
   *Integration*. On Home Assistant 2026.11 or later: Settings → Marketplace →
